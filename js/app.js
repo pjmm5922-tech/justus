@@ -87,6 +87,47 @@ function route() {
 }
 const go = (path) => { if (location.hash === '#/' + path) onRoute(); else location.hash = '#/' + path; };
 
+/* ---------- Face ID · 지문 잠금 (이 폰에만 적용되는 화면 잠금) ---------- */
+const b64 = {
+  enc: (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+  dec: (str) => Uint8Array.from(atob(str.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)),
+};
+const bio = {
+  can: false,
+  open: false,
+  hiddenAt: 0,
+  get id() { return localStorage.getItem('uri.bio'); },
+  locked() { return !!store.user && !!this.id && !this.open; },
+  async check() {
+    try { this.can = !!window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(); }
+    catch { this.can = false; }
+  },
+  async enable() {
+    const cred = await navigator.credentials.create({ publicKey: {
+      challenge: crypto.getRandomValues(new Uint8Array(32)),
+      rp: { name: '우리의기록', id: location.hostname },
+      user: { id: crypto.getRandomValues(new Uint8Array(16)), name: '우리의기록 잠금', displayName: '우리의기록 잠금' },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+      authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' },
+      attestation: 'none',
+      timeout: 60000,
+    } });
+    localStorage.setItem('uri.bio', b64.enc(cred.rawId));
+    this.open = true;
+  },
+  disable() { localStorage.removeItem('uri.bio'); },
+  async unlock() {
+    await navigator.credentials.get({ publicKey: {
+      challenge: crypto.getRandomValues(new Uint8Array(32)),
+      rpId: location.hostname,
+      allowCredentials: [{ type: 'public-key', id: b64.dec(this.id) }],
+      userVerification: 'required',
+      timeout: 60000,
+    } });
+    this.open = true;
+  },
+};
+
 const views = {};
 const NAV = [['home', '홈', I.home], ['bucket', '버킷', I.bucket], ['records', '기록', I.camera], ['map', '지도', I.map], ['travel', '여행', I.bag]];
 const nav = (cur) => `<nav class="nav" aria-label="주 메뉴">${NAV.map(([k, label, ic]) => `<a href="#/${k}" class="${k === cur ? 'on' : ''}"${k === cur ? ' aria-current="page"' : ''}>${I.svg(ic, 22, k === cur ? 2.1 : 1.8)}${label}</a>`).join('')}</nav>`;
@@ -105,6 +146,7 @@ function render() {
   let html;
   if (ui.boot) html = '<div class="scroll"><div class="center" style="align-items:center"><div class="sub" role="status">불러오는 중이에요</div></div></div>';
   else if (!store.user) html = views.auth();
+  else if (bio.locked()) html = views.lock();
   else if (!S().settings) html = views.space();
   else html = (views[r.name] || views.home)(r.arg);
   const sc = $app.querySelector('.scroll');
@@ -182,6 +224,14 @@ views.auth = () => {
     <button class="btn text" data-act="auth-mode" style="align-self:center">${up ? '이미 계정이 있어요 · 로그인' : '처음이에요 · 가입하기'}</button>
   </div>`;
 };
+
+views.lock = () => `<div class="scroll">
+    <img class="hero" src="img/room.png" alt="소파에 나란히 앉은 고양이와 곰">
+    <div class="col"><h1 class="h1">우리의기록</h1><div class="sub">잠겨 있어요. 이 폰의 Face ID나 지문으로 확인하면 열려요.</div></div>
+    ${ui.err ? `<div class="err" role="alert">${esc(ui.err)}</div>` : ''}
+    <button class="btn" data-act="bio-unlock">${I.svg(I.lock, 18)}Face ID · 지문으로 열기</button>
+    <button class="btn text" data-act="bio-fallback" style="align-self:center">비밀번호로 다시 로그인</button>
+  </div>`;
 
 views.space = () => {
   const f = ui.form;
@@ -509,6 +559,13 @@ views.settings = () => {
     ${backBar('둘만 보는 공간', 'home')}
     ${privacyCard()}
     ${s.alone ? inviteCard() : `<div class="note">${esc(s.names[0])}님과 ${esc(s.names[1])}님, 두 계정이 연결되어 있어요.</div>`}
+    <div class="card col" style="gap:8px">
+      <div class="h2">Face ID · 지문 잠금</div>
+      <div class="body">${bio.id ? '켜져 있어요. 앱을 열 때마다 이 폰에서 본인 확인을 해요.' : '켜 두면 앱을 열 때마다 이 폰의 Face ID나 지문으로 확인해요. 폰마다 따로 켜요.'}</div>
+      ${bio.id ? '<button class="btn sm light" data-act="bio-off" style="align-self:flex-start">잠금 끄기</button>'
+        : bio.can ? '<button class="btn sm" data-act="bio-on" style="align-self:flex-start">잠금 켜기</button>'
+        : '<div class="sub">이 기기나 브라우저에서는 쓸 수 없어요. 폰에 Face ID·지문이 등록되어 있는지 확인해 주세요.</div>'}
+    </div>
     <form data-form="settings" class="col" style="gap:14px" novalidate>
       <label class="field"><span>내 이름</span><input class="input" name="name" value="${esc(f.name)}" maxlength="10" autocomplete="off"></label>
       <label class="field"><span>사귀기 시작한 날</span><input class="input" type="date" name="start" value="${esc(f.start)}" max="${ymd(today())}"></label>
@@ -557,6 +614,8 @@ const submit = {
     } else {
       await store.signIn(email, f.pass);
     }
+    bio.open = true;
+    ui.info = '';
     ui.form = {};
     lastKey = '';
     go(sessionStorage.getItem('uri.share') && S().settings ? 'add' : 'home');
@@ -650,6 +709,23 @@ const act = {
   'travel-scope': (v) => { ui.travelScope = v; render(); },
   'auth-mode': () => { ui.authMode = ui.authMode === 'up' ? 'in' : 'up'; ui.err = ''; ui.info = ''; render(); },
   'space-mode': (v) => { ui.spaceMode = v; ui.err = ''; render(); },
+  'bio-on': async () => {
+    try { await bio.enable(); toast('잠금을 켰어요'); }
+    catch { toast('켜지 못했어요. 다시 시도해 주세요'); }
+    render();
+  },
+  'bio-off': () => { bio.disable(); toast('잠금을 껐어요'); render(); },
+  'bio-unlock': async () => {
+    try { await bio.unlock(); ui.err = ''; onRoute(); }
+    catch { ui.err = '확인하지 못했어요. 다시 눌러 주세요.'; render(); }
+  },
+  'bio-fallback': async () => {
+    await store.signOut();
+    bio.disable();
+    ui.form = {}; ui.err = ''; ui.authMode = 'in'; lastKey = '';
+    ui.info = '비밀번호로 로그인한 뒤 설정에서 잠금을 다시 켤 수 있어요.';
+    go('home');
+  },
   'copy-code': async () => {
     try { await navigator.clipboard.writeText(S().settings.code); toast('초대 코드를 복사했어요'); }
     catch { toast('복사하지 못했어요. 코드를 직접 적어 보내 주세요'); }
@@ -698,6 +774,7 @@ const act = {
   },
   logout: async () => {
     await store.signOut();
+    bio.disable();
     ui.form = {}; ui.err = ''; ui.info = ''; ui.authMode = 'in'; lastKey = '';
     go('home');
   },
@@ -785,7 +862,12 @@ async function sync() {
   if (!typing && !['add', 'write', 'settings'].includes(route().name)) render();
 }
 window.addEventListener('hashchange', sync);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { bio.hiddenAt = Date.now(); return; }
+  // 3분 넘게 다른 앱에 있다 돌아오면 다시 잠근다.
+  if (bio.id && bio.open && bio.hiddenAt && Date.now() - bio.hiddenAt > 180000) { bio.open = false; render(); return; }
+  sync();
+});
 
 // 다른 앱에서 "공유"로 넘어온 링크 받기 (홈 화면에 추가한 뒤부터 쓰인다)
 (() => {
@@ -798,6 +880,6 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 })();
 
 render();
-store.init()
+Promise.all([store.init(), bio.check()])
   .then(() => '', (e) => friendly(e))
   .then((msg) => { ui.boot = false; lastKey = ''; onRoute(); if (msg) { ui.err = msg; render(); } });
