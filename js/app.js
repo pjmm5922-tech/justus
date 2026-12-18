@@ -1,7 +1,7 @@
-import { store, photos } from './store.js?v=29';
-import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=29';
-import { MAP_VIEW, MAP_UNITS } from './korea.js?v=29';
-import { WORLD_VIEW, WORLD } from './world.js?v=29';
+import { store, photos } from './store.js?v=30';
+import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=30';
+import { MAP_VIEW, MAP_UNITS } from './korea.js?v=30';
+import { WORLD_VIEW, WORLD } from './world.js?v=30';
 
 const $app = document.getElementById('app');
 const S = () => store.state;
@@ -592,7 +592,7 @@ views.home = () => {
   return `<div class="scroll home">
     <div class="between">
       <div class="couple">${esc(s.names[0])} &amp; ${esc(s.names[1])}</div>
-      <a class="me" href="#/settings" aria-label="설정 · 둘만 보는 공간"><img src="img/icon-192.png" alt=""></a>
+      <a class="meav" href="#/settings" aria-label="설정 · 둘만 보는 공간"><img src="img/icon-192.png" alt=""></a>
     </div>
     <div class="rule" aria-hidden="true"></div>
     <div class="herorow">
@@ -806,11 +806,80 @@ function chatHtml() {
     const body = esc(m.text).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
     return `${head}<div class="msg${mine ? ' me' : ''}${m.pending ? ' pending' : ''}">
       ${mine && lastOfMinute ? `<time>${hm(m.at)}</time>` : ''}
-      <div class="mb"><span class="sr">${esc(nameOf(m.by))}: </span><div class="b">${body}</div>${urls.length ? `<button class="pill" data-act="chat-save" data-arg="${esc(urls[0])}">${I.svg(I.plus, 14, 2.2)}버킷에 담기</button>` : ''}</div>
+      <div class="mb"><span class="sr">${esc(nameOf(m.by))}: </span><div class="b"${mine && !m.pending ? ` data-mid="${esc(m.id)}" tabindex="0" role="button" aria-label="내 메시지: ${esc(m.text.slice(0, 40))}. 누르면 고치기·지우기"` : ''}>${body}</div>${m.edited ? '<span class="edited">수정됨</span>' : ''}${urls.length ? `<button class="pill" data-act="chat-save" data-arg="${esc(urls[0])}">${I.svg(I.plus, 14, 2.2)}버킷에 담기</button>` : ''}</div>
       ${!mine && lastOfMinute ? `<time>${hm(m.at)}</time>` : ''}
     </div>`;
   }).join('');
 }
+// 내 메시지를 누르면 뜨는 창: 고치기 · 지우기
+function msgSheet(id) {
+  const m = S().msgs.find((x) => x.id === id);
+  if (!m || m.by !== me()) return;
+  const el = document.createElement('div');
+  el.className = 'sheetwrap';
+  el.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="메시지">
+    <div class="grab" aria-hidden="true"></div>
+    <div class="body msgpeek">${esc(m.text)}</div>
+    <button class="btn light" data-do="edit">고치기</button>
+    <button class="btn dangerbtn" data-do="del">지우기</button>
+    <button class="btn light" data-do="no">닫기</button>
+  </div>`;
+  const close = () => {
+    document.removeEventListener('keydown', onKey);
+    el.classList.remove('show');
+    setTimeout(() => el.remove(), calm() ? 0 : 220);
+  };
+  const onKey = (e) => {
+    if (e.key === 'Escape') close();
+    if (e.key === 'Tab') {
+      const f = [...el.querySelectorAll('button')];
+      const i = f.indexOf(document.activeElement);
+      e.preventDefault();
+      f[(i + (e.shiftKey ? f.length - 1 : 1)) % f.length].focus();
+    }
+  };
+  el.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-do]');
+    if (e.target !== el && !b) return;
+    close();
+    if (!b) return;
+    if (b.dataset.do === 'edit') chatEdit(id);
+    if (b.dataset.do === 'del') {
+      if (!(await ask({ title: '이 메시지를 지울까요?', body: '상대 화면에서도 사라지고, 되돌릴 수 없어요.', ok: '지우기', danger: true }))) return;
+      try { await store.delMsg(id); chatEdit(null); drawChat(); toast('메시지를 지웠어요'); }
+      catch (err) { toast(friendly(err)); }
+    }
+  });
+  document.addEventListener('keydown', onKey);
+  document.body.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('show'));
+  el.querySelector('[data-do=edit]').focus();
+}
+// 입력 칸을 '고치는 중' 상태로 바꾸거나(아이디), 되돌린다(null).
+function chatEdit(id) {
+  const form = $app.querySelector('form[data-form=chat]');
+  if (!form) return;
+  const input = form.querySelector('input[name=text]');
+  const m = id && S().msgs.find((x) => x.id === id);
+  form.querySelector('.editnote')?.remove();
+  if (!m) { if (form.dataset.edit) { input.value = ''; ui.form.text = ''; } delete form.dataset.edit; input.placeholder = '메시지 보내기'; return; }
+  form.dataset.edit = id;
+  input.value = m.text; ui.form.text = m.text;
+  input.placeholder = '고칠 내용';
+  form.insertAdjacentHTML('afterbegin', '<div class="editnote"><span>메시지 고치는 중</span><button type="button" data-edit-cancel>취소</button></div>');
+  input.focus();
+}
+document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-edit-cancel]')) { chatEdit(null); return; }
+  if (e.target.closest('a')) return;
+  const b = e.target.closest('.b[data-mid]');
+  if (b) msgSheet(b.dataset.mid);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const b = e.target.closest && e.target.closest('.b[data-mid]');
+  if (b && e.target === b) { e.preventDefault(); msgSheet(b.dataset.mid); }
+});
 // 글자를 치는 중에도 대화만 새로 그린다.
 function drawChat(forceBottom) {
   const box = document.getElementById('chatlist');
@@ -1327,6 +1396,14 @@ const submit = {
     const text = (data.text || '').trim();
     if (!text) return;
     const input = form.querySelector('input[name=text]');
+    if (form.dataset.edit) {
+      const id = form.dataset.edit;
+      await store.editMsg(id, text.slice(0, 1000));
+      chatEdit(null);
+      drawChat();
+      toast('메시지를 고쳤어요');
+      return;
+    }
     input.value = '';
     ui.form.text = '';
     const p = store.sendMsg(text.slice(0, 1000));

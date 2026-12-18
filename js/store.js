@@ -81,7 +81,7 @@ export const store = {
     const rows = ok(await sb.from('items').select('data').like('id', 'msg-%').order('updated_at', { ascending: false }).limit(300));
     const next = rows.map((r) => r.data).sort((a, b) => a.at - b.at);
     const pending = msgs.filter((m) => m.pending && !next.some((n) => n.id === m.id));
-    const changed = next.length + pending.length !== msgs.length || next.some((n, i) => !msgs[i] || msgs[i].id !== n.id);
+    const changed = next.length + pending.length !== msgs.length || next.some((n, i) => !msgs[i] || msgs[i].id !== n.id || msgs[i].text !== n.text);
     msgs.splice(0, msgs.length, ...next, ...pending);
     if (changed) saveSnap();
     return changed;
@@ -98,6 +98,26 @@ export const store = {
       if (i >= 0) msgs.splice(i, 1);
       throw e;
     }
+  },
+  // 내가 보낸 메시지를 고친다. 실패하면 원래 글로 되돌린다.
+  async editMsg(id, text) {
+    const m = msgs.find((x) => x.id === id);
+    if (!m || m.by !== user.id) return;
+    const old = { text: m.text, edited: m.edited };
+    m.text = text; m.edited = Date.now();
+    try {
+      const { pending, ...data } = m;
+      ok(await sb.from('items').update({ data }).eq('id', id));
+      saveSnap();
+    } catch (e) { m.text = old.text; m.edited = old.edited; throw e; }
+  },
+  async delMsg(id) {
+    const m = msgs.find((x) => x.id === id);
+    if (!m || m.by !== user.id) return;
+    ok(await sb.from('items').delete().eq('id', id));
+    const i = msgs.indexOf(m);
+    if (i >= 0) msgs.splice(i, 1);
+    saveSnap();
   },
   async refreshItem(id) {
     const row = ok(await sb.from('items').select('data').eq('id', id).maybeSingle());

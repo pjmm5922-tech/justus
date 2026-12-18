@@ -422,9 +422,9 @@ body { background: #EFECE6; }
 .home { gap: 0 !important; padding-top: 22px; }
 .home > * { animation-name: rise; }
 .couple { font-size: 17px; font-weight: 600; letter-spacing: .28em; text-transform: uppercase; color: var(--ink); }
-.me { width: 52px; height: 52px; border-radius: 50%; overflow: hidden; flex: none; border: 1px solid var(--line); transition: transform .18s var(--ease); }
-.me:active { transform: scale(.94); }
-.me img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.meav { width: 52px; height: 52px; border-radius: 50%; overflow: hidden; flex: none; border: 1px solid var(--line); transition: transform .18s var(--ease); }
+.meav:active { transform: scale(.94); }
+.meav img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .rule { width: 38px; height: 2px; border-radius: 1px; background: var(--green); margin: 22px 0 6px 12px; }
 .herorow { display: flex; align-items: center; gap: 4px; margin: 0 -8px 0 0; }
 .herorow img { width: 56%; flex: none; margin-left: auto; }
@@ -474,3 +474,13 @@ body { background: #EFECE6; }
 .sw.v { background: #9DBBA2; }
 .sw.w { background: #F1D9B5; }
 .mapwrap.world.zoomed { height: 52vh; max-height: 52vh; }
+
+/* 내 메시지 고치기 · 지우기 */
+.msg .b[data-mid] { cursor: pointer; transition: transform .15s var(--ease); }
+.msg .b[data-mid]:active { transform: scale(.97); }
+.msg .edited { font-size: 11px; color: var(--sub); }
+.msgpeek { max-height: 96px; overflow: hidden; padding: 12px 14px; border-radius: 14px; background: var(--tile); white-space: pre-wrap; overflow-wrap: anywhere; }
+.chatbar { flex-wrap: wrap; }
+.chatbar .editnote { flex: 0 0 100%; display: flex; justify-content: space-between; align-items: center; padding: 4px 10px 2px; font-size: 12px; font-weight: 600; color: var(--primary); }
+.chatbar .editnote button { border: 0; background: none; color: var(--sub); font: inherit; padding: 6px 4px; }
+.chatbar .input { flex: 1 1 0; min-width: 0; }
