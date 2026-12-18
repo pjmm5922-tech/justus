@@ -1,0 +1,803 @@
+import { store, photos } from './store.js';
+import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES } from './data.js';
+
+const $app = document.getElementById('app');
+const S = () => store.state;
+const ui = { boot: true, authMode: 'in', spaceMode: 'new', info: '', form: {}, err: '', toast: '', bucket: { region: '전체', kind: '전체' }, mapScope: '국내', mapSel: '', travelScope: '국내', busy: false };
+
+/* ---------- 도우미 ---------- */
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = (n) => String(n).padStart(2, '0');
+const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const parseYmd = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+const dayDiff = (a, b) => Math.round((a - b) / 86400000);
+// 받침에 따라 조사 고르기: josa('시윤', '과', '와') → '시윤과'
+function josa(word, withBatchim, without) {
+  const c = String(word).charCodeAt(String(word).length - 1);
+  if (c < 0xac00 || c > 0xd7a3) return word + without;
+  const jong = (c - 0xac00) % 28;
+  if (withBatchim === '으로' && jong === 8) return word + without;
+  return word + (jong ? withBatchim : without);
+}
+const comma = (n) => n.toLocaleString('ko-KR');
+const mdText = (s) => { const d = parseYmd(s); return `${d.getMonth() + 1}월 ${d.getDate()}일`; };
+const fullDate = (s) => { const d = parseYmd(s); return `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일`; };
+function ago(ts) {
+  const d = dayDiff(today(), new Date(new Date(ts).setHours(0, 0, 0, 0)));
+  if (d < 1) return '오늘';
+  if (d < 30) return `${d}일 전`;
+  if (d < 365) return `${Math.floor(d / 30)}달 전`;
+  return `${Math.floor(d / 365)}년 전`;
+}
+function sourceOf(url) {
+  if (!url) return '직접';
+  let h = '';
+  try { h = new URL(url).hostname; } catch { return '링크'; }
+  if (/instagram\.com$/.test(h)) return '인스타';
+  if (/tiktok\.com$/.test(h)) return '틱톡';
+  if (/youtube\.com$|youtu\.be$/.test(h)) return '유튜브';
+  if (/naver\.(com|me)$/.test(h)) return '네이버';
+  return '링크';
+}
+function cleanUrl(raw) {
+  let u = (raw || '').trim();
+  if (!u) return '';
+  const m = u.match(/https?:\/\/\S+/i);
+  if (m) u = m[0];
+  else if (/^[\w-]+(\.[\w-]+)+/.test(u)) u = 'https://' + u;
+  try {
+    const p = new URL(u);
+    return p.protocol === 'http:' || p.protocol === 'https:' ? p.href : null;
+  } catch { return null; }
+}
+const placeLabel = (it) => (it.region === '해외' ? [it.country || '해외', it.area].filter(Boolean).join(' · ') : [it.region, it.area].filter(Boolean).join(' '));
+const bucketItems = () => S().items.filter((i) => i.status === 'bucket');
+const doneItems = () => S().items.filter((i) => i.status === 'done').sort((a, b) => (a.record.date < b.record.date ? 1 : -1));
+const findItem = (id) => S().items.find((i) => i.id === id);
+const me = () => S().settings.me;
+const nameOf = (uid) => { const s = S().settings; const i = s.ids.indexOf(uid); return i >= 0 ? s.names[i] : '알 수 없음'; };
+const isWarm = (uid) => uid !== S().settings.ids[0];
+const lastRegion = { get: () => localStorage.getItem('uri.lastRegion') || '부산', set: (v) => localStorage.setItem('uri.lastRegion', v) };
+
+const I = {
+  svg: (p, size = 22, sw = 2) => `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`,
+  home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
+  bucket: '<path d="M6 4h12v16l-6-4-6 4z"/>',
+  camera: '<rect x="3" y="7" width="18" height="13" rx="2"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8 7l1.5-3h5L16 7"/>',
+  map: '<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/>',
+  bag: '<rect x="4" y="8" width="16" height="12" rx="2"/><path d="M9 8V5h6v3"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>',
+  bell: '<path d="M6 16V11a6 6 0 0112 0v5l2 2H4z"/><path d="M10 21h4"/>',
+  next: '<path d="M9 5l7 7-7 7"/>',
+  back: '<path d="M15 5l-7 7 7 7"/>',
+  check: '<path d="M5 12l5 5 9-10"/>',
+  list: '<path d="M4 7l2 2 3-3M4 15l2 2 3-3M13 8h7M13 16h7"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  out: '<path d="M14 5h5v5M19 5l-8 8M11 6H6a1 1 0 00-1 1v11a1 1 0 001 1h11a1 1 0 001-1v-5"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',
+};
+const flag = (done, size = 22) => `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="${done ? '#E8703A' : '#FFFFFF'}" stroke="${done ? '#B4491A' : '#2F3E4E'}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5h11l-2 4 2 4H6z"/><path d="M6 21V4" fill="none"/></svg>`;
+
+/* ---------- 길 찾기(화면 전환) ---------- */
+function route() {
+  const [name = 'home', arg = ''] = location.hash.replace(/^#\/?/, '').split('/');
+  return { name: name || 'home', arg: decodeURIComponent(arg) };
+}
+const go = (path) => { if (location.hash === '#/' + path) onRoute(); else location.hash = '#/' + path; };
+
+const views = {};
+const NAV = [['home', '홈', I.home], ['bucket', '버킷', I.bucket], ['records', '기록', I.camera], ['map', '지도', I.map], ['travel', '여행', I.bag]];
+const nav = (cur) => `<nav class="nav" aria-label="주 메뉴">${NAV.map(([k, label, ic]) => `<a href="#/${k}" class="${k === cur ? 'on' : ''}"${k === cur ? ' aria-current="page"' : ''}>${I.svg(ic, 22, k === cur ? 2.1 : 1.8)}${label}</a>`).join('')}</nav>`;
+const backBar = (title, backTo) => `<div class="row"><a class="iconbtn" href="#/${backTo}" aria-label="뒤로">${I.svg(I.back)}</a><div class="h2">${esc(title)}</div></div>`;
+
+let lastKey = '';
+function onRoute() {
+  const r = route();
+  ui.err = '';
+  const key = r.name + '/' + r.arg;
+  if (key !== lastKey) { initForm(r); lastKey = key; }
+  render();
+}
+function render() {
+  const r = route();
+  let html;
+  if (ui.boot) html = '<div class="scroll"><div class="center" style="align-items:center"><div class="sub" role="status">불러오는 중이에요</div></div></div>';
+  else if (!store.user) html = views.auth();
+  else if (!S().settings) html = views.space();
+  else html = (views[r.name] || views.home)(r.arg);
+  const sc = $app.querySelector('.scroll');
+  const keep = sc && $app.dataset.view === r.name ? sc.scrollTop : 0;
+  $app.innerHTML = `<div class="screen">${html}${ui.toast ? `<div class="toast" role="status">${esc(ui.toast)}</div>` : ''}</div>`;
+  $app.dataset.view = r.name;
+  const sc2 = $app.querySelector('.scroll');
+  if (sc2) sc2.scrollTop = keep;
+  hydratePhotos();
+}
+function hydratePhotos() {
+  $app.querySelectorAll('img[data-photo]').forEach(async (img) => {
+    const u = await photos.url(img.dataset.photo);
+    if (u) img.src = u;
+  });
+}
+let toastTimer;
+function toast(msg) {
+  ui.toast = msg;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { ui.toast = ''; render(); }, 2200);
+}
+
+function initForm(r) {
+  const s = store.user ? S().settings : null;
+  const last = lastRegion.get();
+  if (!s) {
+    ui.form = { ...ui.form };
+  } else if (r.name === 'add') {
+    const shared = sessionStorage.getItem('uri.share') || '';
+    sessionStorage.removeItem('uri.share');
+    ui.form = { url: shared, title: '', region: last, area: '', continent: '아시아', country: '', kind: '맛집', note: '' };
+  } else if (r.name === 'write') {
+    ui.form = { title: '', region: last, area: '', continent: '아시아', country: '', kind: '여행', date: ymd(today()), line: '', photos: [] };
+  } else if (r.name === 'item') {
+    ui.form = { comment: '' };
+  } else if (r.name === 'settings' && s) {
+    ui.form = { name: s.myName, start: s.start };
+  } else {
+    ui.form = {};
+  }
+}
+
+/* ---------- 처음 설정 · 잠금 ---------- */
+const privacyCard = () => `
+  <div class="card">
+    <div class="h2" style="margin-bottom:8px">우리 둘만 보는 공간</div>
+    <div class="checks">
+      <div>${I.svg(I.check, 18, 2.4)}<span>기록과 사진은 두 사람 계정으로만 열려요</span></div>
+      <div>${I.svg(I.check, 18, 2.4)}<span>공개되거나 검색되지 않아요</span></div>
+      <div>${I.svg(I.check, 18, 2.4)}<span>언제든 내려받거나 지울 수 있어요</span></div>
+    </div>
+  </div>`;
+const inviteCard = () => `
+  <div class="card col" style="gap:8px">
+    <div class="h2">애인을 초대해 주세요</div>
+    <div class="body">애인이 가입한 뒤 "초대 코드로 들어가기"에 아래 코드를 넣으면 두 계정이 연결돼요.</div>
+    <div class="between"><div class="num" style="font-size:22px;font-weight:700;letter-spacing:2px">${esc(S().settings.code)}</div><button class="btn sm light" data-act="copy-code">코드 복사</button></div>
+  </div>`;
+
+views.auth = () => {
+  const f = ui.form;
+  const up = ui.authMode === 'up';
+  return `<div class="scroll">
+    <img class="hero" src="img/room.png" alt="소파에 나란히 앉은 고양이와 곰">
+    <div class="col"><h1 class="h1">우리의기록</h1><div class="sub">${up ? '처음이면 계정을 하나 만들어요. 두 사람이 각자 만들어요.' : '로그인하면 우리 기록이 열려요.'}</div></div>
+    ${privacyCard()}
+    <form data-form="auth" class="col" style="gap:12px" novalidate>
+      <label class="field"><span>이메일</span><input class="input" type="email" name="email" value="${esc(f.email || '')}" autocomplete="email" inputmode="email" placeholder="name@example.com"></label>
+      <label class="field"><span>비밀번호</span><input class="input" type="password" name="pass" autocomplete="${up ? 'new-password' : 'current-password'}" placeholder="${up ? '8글자 이상' : '비밀번호'}"></label>
+      ${ui.info ? `<div class="note" role="status">${esc(ui.info)}</div>` : ''}
+      ${ui.err ? `<div class="err" role="alert">${esc(ui.err)}</div>` : ''}
+      <button class="btn" type="submit">${up ? '가입하기' : '로그인'}</button>
+    </form>
+    <button class="btn text" data-act="auth-mode" style="align-self:center">${up ? '이미 계정이 있어요 · 로그인' : '처음이에요 · 가입하기'}</button>
+  </div>`;
+};
+
+views.space = () => {
+  const f = ui.form;
+  const join = ui.spaceMode === 'join';
+  return `<div class="scroll">
+    <div class="col"><h1 class="h1 s">우리 공간 연결하기</h1><div class="sub">한 사람이 공간을 만들고, 다른 사람은 초대 코드로 들어와요.</div></div>
+    <div class="seg"><button class="${join ? '' : 'on'}" data-act="space-mode" data-arg="new" aria-pressed="${!join}">새로 만들기</button><button class="${join ? 'on' : ''}" data-act="space-mode" data-arg="join" aria-pressed="${join}">초대 코드로 들어가기</button></div>
+    <form data-form="space" class="col" style="gap:14px" novalidate>
+      ${join ? `<label class="field"><span>초대 코드</span><input class="input" name="code" value="${esc(f.code || '')}" maxlength="10" autocomplete="off" autocapitalize="characters" placeholder="애인에게 받은 10글자"></label>` : ''}
+      <label class="field"><span>내 이름</span><input class="input" name="name" value="${esc(f.name || '')}" maxlength="10" autocomplete="off" placeholder="예: 시윤"></label>
+      ${join ? '' : `<label class="field"><span>사귀기 시작한 날</span><input class="input" type="date" name="start" value="${esc(f.start || '')}" max="${ymd(today())}"></label>`}
+      ${ui.err ? `<div class="err" role="alert">${esc(ui.err)}</div>` : ''}
+      <button class="btn" type="submit">${join ? '들어가기' : '공간 만들기'}</button>
+    </form>
+    <button class="btn text" data-act="logout" style="align-self:center">다른 계정으로 로그인</button>
+  </div>`;
+};
+
+/* ---------- 홈 ---------- */
+function together() {
+  const s = S().settings;
+  const start = parseYmd(s.start);
+  const t = today();
+  const days = dayDiff(t, start) + 1;
+  let n = t.getFullYear() - start.getFullYear();
+  let next = new Date(start.getFullYear() + n, start.getMonth(), start.getDate());
+  if (next < t) { n += 1; next = new Date(start.getFullYear() + n, start.getMonth(), start.getDate()); }
+  if (n === 0) { n = 1; next = new Date(start.getFullYear() + 1, start.getMonth(), start.getDate()); }
+  const left = dayDiff(next, t);
+  return { days, n, left, next };
+}
+function reminder() {
+  const old = bucketItems().filter((i) => dayDiff(today(), new Date(i.createdAt)) >= 14).sort((a, b) => a.createdAt - b.createdAt);
+  if (!old.length) return null;
+  return old[Math.floor(dayDiff(today(), new Date(2024, 0, 1)) % old.length)];
+}
+views.home = () => {
+  const s = S().settings;
+  const t = together();
+  const rm = reminder();
+  return `<div class="scroll">
+    <div class="between">
+      <div style="font-size:14px;font-weight:700">우리의기록</div>
+      <a class="pill" href="#/settings">${I.svg(I.lock, 15)}둘만 보는 공간</a>
+    </div>
+    <div class="col">
+      <h1 class="h1 s">${esc(josa(s.names[0], '과', '와'))} ${esc(josa(s.names[1], '이', '가'))} 함께한 지<br><span class="num">${comma(t.days)}</span>일째예요</h1>
+      <div class="sub">${fullDate(s.start)}부터 · ${t.n}주년은 ${t.next.getMonth() + 1}월 ${t.next.getDate()}일이에요</div>
+    </div>
+    <img class="hero" src="img/room.png" alt="소파에 나란히 앉은 고양이와 곰">
+    <div class="stats">
+      <div class="stat"><b>${comma(t.days)}</b><span>함께한 날</span></div>
+      <div class="stat"><b>${t.left === 0 ? '오늘' : 'D-' + t.left}</b><span>${t.n}주년</span></div>
+      <div class="stat"><b>${bucketItems().length}</b><span>버킷</span></div>
+      <div class="stat"><b>${doneItems().length}</b><span>기록</span></div>
+    </div>
+    ${rm ? `<a class="remind" href="#/item/${rm.id}">
+      <div class="bell">${I.svg(I.bell)}</div>
+      <div class="col grow" style="gap:2px"><div class="k">예전에 여기 가고 싶어 했어요</div><div class="t">${esc(rm.title)}</div><div class="m">${ago(rm.createdAt)} ${esc(nameOf(rm.by))}님이 담았어요 · ${esc(placeLabel(rm))}</div></div>
+      ${I.svg(I.next, 18)}
+    </a>` : ''}
+    ${s.alone ? inviteCard() : ''}
+    <div class="shortcuts">
+      <a href="#/write"><div class="ic" style="background:#F5E6D8;color:#8A4A12">${I.svg(I.camera, 20)}</div><b>기록하기</b><span>데이트</span></a>
+      <a href="#/add"><div class="ic" style="background:#F8ECD0;color:#7A5A0A">${I.svg(I.plus, 20)}</div><b>링크 담기</b><span>가고 싶은 곳</span></a>
+      <a href="#/map"><div class="ic" style="background:#E3EBF2;color:#2F4E6E">${I.svg(I.map, 20)}</div><b>우리 지도</b><span>다녀온 곳</span></a>
+      <a href="#/bucket"><div class="ic" style="background:#E6EDDF;color:#3E5A2A">${I.svg(I.list, 20)}</div><b>버킷리스트</b><span>전체 보기</span></a>
+    </div>
+  </div>${nav('home')}`;
+};
+
+/* ---------- 버킷리스트 ---------- */
+const chip = (label, on, act, arg) => `<button class="chip${on ? ' on' : ''}" data-act="${act}" data-arg="${esc(arg ?? label)}" aria-pressed="${on}">${esc(label)}</button>`;
+const filterRegion = (it) => (it.region === '해외' ? '해외' : it.region);
+function itemRow(it) {
+  const src = sourceOf(it.url);
+  return `<a class="item" href="#/item/${it.id}">
+    <div class="badge${src === '틱톡' || src === '직접' ? ' warm' : ''}">${esc(src)}</div>
+    <div class="col grow"><div class="t">${esc(it.title)}</div><div class="sub">${esc(placeLabel(it))} · ${esc(it.kind)} · 댓글 ${it.comments.length}</div></div>
+    <span style="color:var(--sub)">${I.svg(I.next, 18)}</span>
+  </a>`;
+}
+views.bucket = () => {
+  const all = bucketItems().sort((a, b) => b.createdAt - a.createdAt);
+  const f = ui.bucket;
+  const regions = ['전체', ...new Set(all.map(filterRegion))];
+  if (!regions.includes(f.region)) f.region = '전체';
+  const list = all.filter((i) => (f.region === '전체' || filterRegion(i) === f.region) && (f.kind === '전체' || i.kind === f.kind));
+  const body = !all.length
+    ? `<div class="empty"><img src="img/cafe.png" alt="카페에 앉은 곰과 고양이"><div class="h2">아직 담은 곳이 없어요</div><div class="body">인스타나 틱톡에서 본 곳의 링크를 담아 보세요.</div><a class="btn sm" href="#/add">${I.svg(I.plus, 18, 2.2)}첫 링크 담기</a></div>`
+    : `<div class="col" style="gap:8px">
+        <div class="row"><div class="filterlabel">지역</div><div class="chips scrollx">${regions.map((r) => chip(r, r === f.region, 'f-region')).join('')}</div></div>
+        <div class="row"><div class="filterlabel">종류</div><div class="chips scrollx">${['전체', ...KINDS].map((k) => chip(k, k === f.kind, 'f-kind')).join('')}</div></div>
+      </div>
+      <div class="sub">가고 싶은 곳 <span class="strong">${list.length}</span>곳</div>
+      <div class="col" style="gap:10px">${list.map(itemRow).join('') || '<div class="empty"><div class="body">여기에 맞는 곳이 아직 없어요.<br>링크 담기로 하나 넣어 보세요.</div></div>'}</div>`;
+  return `<div class="scroll">
+    <div class="between" style="align-items:flex-end">
+      <div class="col" style="gap:2px"><div class="brand">우리의기록</div><h1 class="h1">버킷리스트</h1></div>
+      <a class="btn sm" href="#/add">${I.svg(I.plus, 18, 2.2)}링크 담기</a>
+    </div>
+    ${body}
+  </div>${nav('bucket')}`;
+};
+
+/* ---------- 지역 입력(담기·기록 공통) ---------- */
+function regionFields(f) {
+  const opts = [...SIDO.slice().sort((a, b) => a.localeCompare(b, 'ko')), '해외'];
+  return `<label class="field"><span>지역</span><select name="region" data-rerender>${opts.map((o) => `<option${o === f.region ? ' selected' : ''}>${o}</option>`).join('')}</select></label>
+  ${f.region === '해외'
+    ? `<label class="field"><span>대륙</span><select name="continent">${CONTINENTS.map((o) => `<option${o === f.continent ? ' selected' : ''}>${o}</option>`).join('')}</select></label>
+       <label class="field"><span>나라</span><input class="input" name="country" value="${esc(f.country)}" maxlength="20" placeholder="예: 일본"></label>
+       <label class="field"><span>도시 (선택)</span><input class="input" name="area" value="${esc(f.area)}" maxlength="20" placeholder="예: 후쿠오카"></label>`
+    : `<label class="field"><span>동네 (선택)</span><input class="input" name="area" value="${esc(f.area)}" maxlength="20" placeholder="예: 전포동"></label>`}`;
+}
+function readPlace(f) {
+  const abroad = f.region === '해외';
+  if (abroad && !f.country.trim()) return { error: '나라 이름을 적어 주세요.' };
+  return { region: f.region, area: f.area.trim(), continent: abroad ? f.continent : '', country: abroad ? f.country.trim() : '' };
+}
+
+/* ---------- 링크 담기 ---------- */
+views.add = () => {
+  const f = ui.form;
+  const src = f.url.trim() ? sourceOf(cleanUrl(f.url) || '') : '';
+  return `<div class="scroll">
+    ${backBar('링크 담기', 'bucket')}
+    <form data-form="add" class="col" style="gap:14px" novalidate>
+      <label class="field"><span>링크 (선택)</span>
+        <div class="row"><input class="input grow" name="url" inputmode="url" value="${esc(f.url)}" placeholder="인스타·틱톡 링크 붙여넣기" autocomplete="off">
+        <button type="button" class="btn sm light" data-act="paste">붙여넣기</button></div>
+        <small>${src ? `${esc(src)} 링크로 담겨요.` : '인스타·틱톡에서 공유 → 링크 복사 후 붙여넣기를 눌러요. 링크 없이 이름만 적어도 돼요.'}</small>
+      </label>
+      <label class="field"><span>이름</span><input class="input" name="title" value="${esc(f.title)}" maxlength="40" placeholder="예: 전포동 소금빵 카페" autocomplete="off"></label>
+      ${regionFields(f)}
+      <div class="field"><span>종류</span><div class="chips">${KINDS.map((k) => chip(k, k === f.kind, 'set-kind')).join('')}</div></div>
+      <label class="field"><span>한마디 (선택)</span><textarea name="note" maxlength="200" placeholder="왜 가고 싶은지 적어 두면 좋아요">${esc(f.note)}</textarea></label>
+      ${ui.err ? `<div class="err" role="alert">${esc(ui.err)}</div>` : ''}
+      <button class="btn" type="submit">버킷리스트에 담기</button>
+    </form>
+  </div>`;
+};
+
+/* ---------- 항목 상세 · 댓글 ---------- */
+views.item = (id) => {
+  const it = findItem(id);
+  if (!it) return `<div class="scroll">${backBar('찾을 수 없어요', 'bucket')}<div class="empty"><div class="body">지워졌거나 없는 항목이에요.</div></div></div>`;
+  const done = it.status === 'done';
+  const src = sourceOf(it.url);
+  let host = '';
+  try { host = it.url ? new URL(it.url).hostname.replace(/^www\./, '') : ''; } catch { /* 주소 아님 */ }
+  return `<div class="scroll">
+    ${backBar(done ? '데이트 기록' : '가고 싶은 곳', done ? 'records' : 'bucket')}
+    ${done && it.record.photos.length ? `<img class="cover" data-photo="${it.record.photos[0]}" alt="${esc(it.title)} 대표 사진">` : ''}
+    <div class="col" style="gap:8px">
+      <h1 class="h1 s" style="overflow-wrap:anywhere">${esc(it.title)}</h1>
+      <div class="chips"><span class="tag">${esc(placeLabel(it))}</span><span class="tag">${esc(it.kind)}</span>${done ? `<span class="tag warm">${fullDate(it.record.date)} 다녀옴</span>` : ''}</div>
+      <div class="sub">${ago(it.createdAt)} ${esc(nameOf(it.by))}님이 담았어요</div>
+    </div>
+    ${done ? `<div class="card"><div class="body" style="font-size:16px;line-height:24px;color:var(--ink);overflow-wrap:anywhere">${esc(it.record.line) || '한 줄은 남기지 않았어요.'}</div></div>` : ''}
+    ${done && it.record.photos.length > 1 ? `<div class="photos">${it.record.photos.slice(1).map((p) => `<div class="thumb"><img data-photo="${p}" alt="${esc(it.title)} 사진"></div>`).join('')}</div>` : ''}
+    ${it.url ? `<a class="linkcard${src === '틱톡' ? ' warm' : ''}" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">
+      <div class="col grow" style="gap:2px"><div class="h2">${esc(src)}에서 원본 보기</div><div class="u">${esc(host)}</div></div>${I.svg(I.out, 20)}</a>` : ''}
+    ${it.note ? `<div class="note">${esc(it.note)}</div>` : ''}
+    <div class="col" style="gap:10px">
+      <div class="label">댓글 ${it.comments.length}</div>
+      ${it.comments.map((c) => `<div class="comment"><div class="avatar${isWarm(c.by) ? ' b' : ''}">${esc(nameOf(c.by).slice(0, 2))}</div><div class="col" style="gap:2px"><div class="bubble">${esc(c.text)}</div><div class="sub" style="font-size:12px">${esc(nameOf(c.by))} · ${ago(c.at)}</div></div></div>`).join('') || '<div class="sub">아직 댓글이 없어요. 한마디 남겨 보세요.</div>'}
+      <form data-form="comment" class="commentform">
+        <input class="input grow" name="comment" value="${esc(ui.form.comment || '')}" maxlength="200" placeholder="${esc(josa(nameOf(me()), '으로', '로'))} 댓글 쓰기" aria-label="댓글" autocomplete="off">
+        <button class="btn sm" type="submit">올리기</button>
+      </form>
+    </div>
+    ${done ? '' : `<a class="btn yellow" href="#/write/${it.id}">${I.svg(I.check, 20, 2.4)}다녀왔어요 · 기록 남기기</a>`}
+    <button class="btn text danger" data-act="delete" data-arg="${it.id}" style="align-self:center">이 ${done ? '기록' : '항목'} 지우기</button>
+  </div>`;
+};
+
+/* ---------- 기록 남기기 ---------- */
+views.write = (id) => {
+  const it = id ? findItem(id) : null;
+  const f = ui.form;
+  return `<div class="scroll">
+    ${backBar('다녀온 기록 남기기', it ? 'item/' + it.id : 'home')}
+    <form data-form="write" data-id="${it ? it.id : ''}" class="col" style="gap:14px" novalidate>
+      ${it ? `<div class="card flat"><div class="h2">${esc(it.title)}</div><div class="sub">${esc(placeLabel(it))} · ${esc(it.kind)}</div></div>`
+        : `<label class="field"><span>어디 다녀왔나요?</span><input class="input" name="title" value="${esc(f.title)}" maxlength="40" placeholder="예: 송정 바다 산책" autocomplete="off"></label>
+           ${regionFields(f)}
+           <div class="field"><span>종류</span><div class="chips">${KINDS.map((k) => chip(k, k === f.kind, 'set-kind')).join('')}</div></div>`}
+      <label class="field"><span>다녀온 날</span><input class="input" type="date" name="date" value="${esc(f.date)}" max="${ymd(today())}"></label>
+      <div class="field"><span>사진 (최대 6장)</span>
+        <div class="photos">
+          ${f.photos.map((p, i) => `<div class="thumb"><img data-photo="${p}" alt="고른 사진 ${i + 1}"><button type="button" class="x" data-act="rm-photo" data-arg="${p}" aria-label="사진 ${i + 1} 빼기">${I.svg(I.x, 16, 2.4)}</button></div>`).join('')}
+          ${f.photos.length < 6 ? `<label class="addphoto" style="position:relative">${I.svg(I.plus, 22)}${ui.busy ? '불러오는 중' : '사진 고르기'}<input type="file" accept="image/*" multiple data-photo-input></label>` : ''}
+        </div>
+        <small>첫 번째 사진이 대표 사진이 되어 우리 지도를 채워요.</small>
+      </div>
+      <label class="field"><span>한 줄</span><textarea name="line" maxlength="200" placeholder="그날 어땠는지 한 줄로 남겨요">${esc(f.line)}</textarea></label>
+      <div class="note">저장하면 ${it ? '버킷리스트에서 데이트 기록으로 옮겨지고, ' : ''}우리 지도에도 채워져요. 사진과 글은 두 사람만 볼 수 있어요.</div>
+      ${ui.err ? `<div class="err" role="alert">${esc(ui.err)}</div>` : ''}
+      <button class="btn" type="submit">기록으로 저장</button>
+    </form>
+  </div>`;
+};
+
+/* ---------- 데이트 기록 ---------- */
+views.records = () => {
+  const list = doneItems();
+  let cur = '';
+  const body = list.map((it) => {
+    const d = parseYmd(it.record.date);
+    const m = `${d.getFullYear()}년 ${d.getMonth() + 1}월`;
+    const head = m !== cur ? `<div class="month">${m}</div>` : '';
+    cur = m;
+    return `${head}<a class="rec" href="#/item/${it.id}">
+      ${it.record.photos.length ? `<img class="cover" data-photo="${it.record.photos[0]}" alt="${esc(it.title)} 대표 사진">` : ''}
+      <div class="col" style="gap:2px"><div class="between"><div class="h2" style="overflow-wrap:anywhere">${esc(it.title)}</div><div class="sub" style="flex:none">${mdText(it.record.date)}</div></div>
+      ${it.record.line ? `<div class="body" style="overflow-wrap:anywhere">${esc(it.record.line)}</div>` : ''}
+      <div class="sub">${esc(placeLabel(it))} · 사진 ${it.record.photos.length}장 · 댓글 ${it.comments.length}</div></div>
+    </a>`;
+  }).join('');
+  return `<div class="scroll">
+    <div class="between" style="align-items:flex-end">
+      <div class="col" style="gap:2px"><div class="brand">우리의기록</div><h1 class="h1">데이트 기록</h1></div>
+      <a class="btn sm" href="#/write">${I.svg(I.plus, 18, 2.2)}기록하기</a>
+    </div>
+    ${list.length ? `<div class="sub">함께 다녀온 곳 <span class="strong">${list.length}</span>곳</div>${body}`
+      : `<div class="empty"><img src="img/camp.png" alt="캠핑하는 곰과 고양이"><div class="h2">아직 기록이 없어요</div><div class="body">다녀온 곳에 사진과 한 줄을 남겨 보세요.</div><a class="btn sm" href="#/write">${I.svg(I.plus, 18, 2.2)}첫 기록 남기기</a></div>`}
+  </div>${nav('records')}`;
+};
+
+/* ---------- 우리 지도 ---------- */
+views.map = () => {
+  const done = doneItems();
+  const scope = ui.mapScope;
+  let body;
+  if (scope === '국내') {
+    const by = {};
+    done.filter((i) => i.region !== '해외').forEach((i) => { (by[i.region] = by[i.region] || []).push(i); });
+    if (!ui.mapSel) ui.mapSel = Object.keys(by)[0] || '부산';
+    const sel = ui.mapSel;
+    const tiles = SIDO.map((n) => {
+      const recs = by[n];
+      const cover = recs && recs.find((r) => r.record.photos.length);
+      return `<button class="tile${n === sel ? ' sel' : ''}${recs ? ' done' : ''}" data-act="map-sel" data-arg="${n}" aria-pressed="${n === sel}" aria-label="${n}${recs ? `, 기록 ${recs.length}개` : ', 기록 없음'}">
+        ${cover ? `<img data-photo="${cover.record.photos[0]}" alt=""><span class="nm">${n}</span>` : n}</button>`;
+    }).join('');
+    const recs = by[sel] || [];
+    const want = bucketItems().filter((i) => i.region === sel).length;
+    body = `<div class="tiles">${tiles}</div>
+      <div class="sub">17곳 중 <span class="strong">${Object.keys(by).length}곳</span>을 채웠어요</div>
+      <div class="card col" style="gap:6px">
+        <div class="h2">${sel}</div>
+        ${recs.length ? recs.map((r) => `<a class="listlink" href="#/item/${r.id}"><div class="col grow" style="gap:0"><div style="font-weight:600;overflow-wrap:anywhere">${esc(r.title)}</div><div class="sub">${fullDate(r.record.date)}</div></div>${I.svg(I.next, 18)}</a>`).join('')
+          : '<div class="body">아직 기록이 없어요. 다녀오면 대표 사진으로 채워져요.</div>'}
+        ${want ? `<div class="sub">가고 싶은 곳 ${want}곳이 버킷리스트에 담겨 있어요</div>` : ''}
+      </div>`;
+  } else {
+    const abroad = S().items.filter((i) => i.region === '해외');
+    const groups = {};
+    abroad.forEach((i) => {
+      const k = i.continent + '|' + i.country;
+      const g = (groups[k] = groups[k] || { continent: i.continent, country: i.country, done: [], want: [] });
+      (i.status === 'done' ? g.done : g.want).push(i);
+    });
+    const gs = Object.values(groups);
+    const perLand = {};
+    const flags = gs.map((g) => {
+      const L = LANDS[g.continent] || LANDS['아시아'];
+      const n = (perLand[g.continent] = (perLand[g.continent] || 0) + 1) - 1;
+      const x = L.x + 6 + (n % 4) * 24;
+      const y = L.y + 2 + Math.floor(n / 4) * 22;
+      return `<div class="flag" style="left:${(x / 350) * 100}%;top:${(y / 200) * 100}%">${flag(g.done.length > 0, 24)}</div>`;
+    }).join('');
+    const nDone = gs.filter((g) => g.done.length).length;
+    body = `<div class="world" role="img" aria-label="세계 지도. 다녀온 나라 ${nDone}곳, 가고 싶은 나라 ${gs.length - nDone}곳">
+        ${Object.entries(LANDS).map(([name, L]) => `<div class="land" style="left:${(L.x / 350) * 100}%;top:${(L.y / 200) * 100}%;width:${(L.w / 350) * 100}%;height:${(L.h / 200) * 100}%">${name}</div>`).join('')}
+        ${flags}
+      </div>
+      <div class="row" style="gap:16px;font-size:13px;color:var(--body)"><div class="row" style="gap:4px">${flag(true, 16)}다녀온 곳 ${nDone}</div><div class="row" style="gap:4px">${flag(false, 16)}가고 싶은 곳 ${gs.length - nDone}</div></div>
+      ${gs.length ? gs.map((g) => `<div class="card col" style="gap:4px">
+          <div class="row">${flag(g.done.length > 0)}<div class="h2">${esc(g.country)}</div></div>
+          ${[...g.done, ...g.want].map((r) => `<a class="listlink" href="#/item/${r.id}"><div class="col grow" style="gap:0"><div style="font-weight:600;overflow-wrap:anywhere">${esc(r.title)}</div><div class="sub">${r.status === 'done' ? fullDate(r.record.date) + ' 다녀옴' : '버킷리스트에 담겨 있어요'}</div></div>${I.svg(I.next, 18)}</a>`).join('')}
+        </div>`).join('')
+        : '<div class="empty"><div class="body">해외로 담거나 기록한 곳이 생기면<br>여기에 깃발이 꽂혀요.</div></div>'}`;
+  }
+  return `<div class="scroll">
+    <div class="col"><h1 class="h1">우리 지도</h1><div class="sub">다녀온 곳은 그날의 대표 사진으로 채워져요</div></div>
+    <div class="seg">${['국내', '세계'].map((l) => `<button class="${l === scope ? 'on' : ''}" data-act="map-scope" data-arg="${l}" aria-pressed="${l === scope}">${l}</button>`).join('')}</div>
+    ${body}
+  </div>${nav('map')}`;
+};
+
+/* ---------- 여행 추천 ---------- */
+views.travel = () => {
+  const scope = ui.travelScope;
+  const tastes = S().tastes;
+  const list = PLACES.filter((p) => p.scope === scope)
+    .map((p) => ({ p, hit: p.tags.filter((t) => tastes.includes(t)).length }))
+    .filter((x) => !tastes.length || x.hit > 0)
+    .sort((a, b) => b.hit - a.hit);
+  return `<div class="scroll">
+    <div class="col"><h1 class="h1">여행 추천</h1><div class="sub">우리 취향을 고르면 맞는 곳을 보여 드려요</div></div>
+    <div class="seg">${['국내', '해외'].map((l) => `<button class="${l === scope ? 'on' : ''}" data-act="travel-scope" data-arg="${l}" aria-pressed="${l === scope}">${l}</button>`).join('')}</div>
+    <div class="field"><span>우리 취향 (여러 개 고를 수 있어요)</span><div class="chips">${TASTES.map((t) => chip(t, tastes.includes(t), 'taste')).join('')}</div></div>
+    <div class="sub">추천 <span class="strong">${list.length}</span>곳 · 앱에 미리 넣어 둔 목록이에요</div>
+    ${list.map(({ p }) => {
+      const where = p.scope === '해외' ? [p.country, p.area].filter(Boolean).join(' · ') : [p.region, p.area].filter(Boolean).join(' ');
+      const had = S().items.find((i) => i.title === p.name);
+      return `<div class="card col" style="gap:8px">
+        <div class="col" style="gap:2px"><div class="h2">${esc(p.name)}</div><div class="sub">${esc(where)} · ${esc(p.kind)}</div></div>
+        <div class="body">${esc(p.desc)}</div>
+        <div class="chips">${p.tags.map((t) => `<span class="tag${tastes.includes(t) ? ' warm' : ''}">${esc(t)}</span>`).join('')}</div>
+        ${had ? `<a class="btn sm light" href="#/item/${had.id}" style="align-self:flex-start">${I.svg(I.check, 18, 2.4)}담았어요 · 보기</a>`
+          : `<button class="btn sm" data-act="pick-place" data-arg="${esc(p.name)}" style="align-self:flex-start">${I.svg(I.plus, 18, 2.2)}버킷리스트에 담기</button>`}
+      </div>`;
+    }).join('') || '<div class="empty"><div class="body">고른 취향에 맞는 곳이 없어요.<br>취향을 하나 빼 보세요.</div></div>'}
+  </div>${nav('travel')}`;
+};
+
+/* ---------- 설정 ---------- */
+views.settings = () => {
+  const f = ui.form;
+  const s = S().settings;
+  return `<div class="scroll">
+    ${backBar('둘만 보는 공간', 'home')}
+    ${privacyCard()}
+    ${s.alone ? inviteCard() : `<div class="note">${esc(s.names[0])}님과 ${esc(s.names[1])}님, 두 계정이 연결되어 있어요.</div>`}
+    <form data-form="settings" class="col" style="gap:14px" novalidate>
+      <label class="field"><span>내 이름</span><input class="input" name="name" value="${esc(f.name)}" maxlength="10" autocomplete="off"></label>
+      <label class="field"><span>사귀기 시작한 날</span><input class="input" type="date" name="start" value="${esc(f.start)}" max="${ymd(today())}"></label>
+      ${ui.err ? `<div class="err" role="alert">${esc(ui.err)}</div>` : ''}
+      <button class="btn" type="submit">저장</button>
+    </form>
+    <button class="btn light" data-act="logout">${I.svg(I.lock, 18)}로그아웃</button>
+    <button class="btn light" data-act="export">자료 내려받기</button>
+    <button class="btn text danger" data-act="wipe" style="align-self:center">모든 기록 지우기</button>
+  </div>`;
+};
+
+/* ---------- 동작 ---------- */
+function friendly(e) {
+  const m = (e && e.message) || '';
+  if (/Invalid login credentials/i.test(m)) return '이메일이나 비밀번호가 달라요.';
+  if (/already registered/i.test(m)) return '이미 가입된 이메일이에요. 로그인해 주세요.';
+  if (/Email not confirmed/i.test(m)) return '메일함에서 확인 링크를 먼저 눌러 주세요.';
+  if (/rate limit|too many/i.test(m)) return '요청이 너무 잦아요. 잠시 뒤에 다시 해 주세요.';
+  if (/password/i.test(m)) return '비밀번호가 너무 짧거나 쉬워요. 다른 걸로 정해 주세요.';
+  if (/valid email|invalid.*email/i.test(m)) return '이메일 주소를 다시 확인해 주세요.';
+  if (/URI_BAD_CODE/.test(m)) return '초대 코드가 맞지 않아요. 다시 확인해 주세요.';
+  if (/URI_FULL/.test(m)) return '이 공간에는 이미 두 사람이 들어와 있어요.';
+  if (/URI_ALREADY/.test(m)) return '이미 연결된 공간이 있어요. 새로고침해 주세요.';
+  if (/could not find|does not exist|schema cache/i.test(m)) return '보관소 설정이 아직 안 끝났어요. (setup.sql 실행 필요)';
+  console.error(e);
+  return '잘 안 됐어요. 인터넷 연결을 확인하고 다시 해 주세요.';
+}
+const newItem = (f, place, extra = {}) => ({ id: store.id(), title: f.title.trim(), url: '', ...place, kind: f.kind, note: '', by: me(), createdAt: Date.now(), status: 'bucket', comments: [], record: null, ...extra });
+
+const submit = {
+  async auth(f) {
+    const email = (f.email || '').trim();
+    ui.info = '';
+    if (!/^\S+@\S+\.\S+$/.test(email)) return '이메일 주소를 적어 주세요.';
+    if (!f.pass) return '비밀번호를 적어 주세요.';
+    if (ui.authMode === 'up') {
+      if (f.pass.length < 8) return '비밀번호는 8글자 이상으로 정해 주세요.';
+      const signedIn = await store.signUp(email, f.pass);
+      if (!signedIn) {
+        ui.authMode = 'in';
+        ui.info = '확인 메일을 보냈어요. 메일 속 링크를 누른 뒤 여기서 로그인해 주세요.';
+        render();
+        return;
+      }
+    } else {
+      await store.signIn(email, f.pass);
+    }
+    ui.form = {};
+    lastKey = '';
+    go(sessionStorage.getItem('uri.share') && S().settings ? 'add' : 'home');
+  },
+  async space(f) {
+    const name = (f.name || '').trim();
+    if (ui.spaceMode === 'join') {
+      if (!(f.code || '').trim()) return '초대 코드를 적어 주세요.';
+      if (!name) return '내 이름을 적어 주세요.';
+      await store.joinSpace(f.code.trim(), name);
+    } else {
+      if (!name) return '내 이름을 적어 주세요.';
+      if (!f.start) return '사귀기 시작한 날을 골라 주세요.';
+      if (f.start > ymd(today())) return '사귀기 시작한 날이 오늘보다 뒤예요.';
+      await store.createSpace(name, f.start);
+    }
+    ui.form = {};
+    lastKey = '';
+    go('home');
+  },
+  async add() {
+    const f = ui.form;
+    const url = cleanUrl(f.url);
+    if (url === null) return '링크 주소가 올바르지 않아요. 다시 붙여넣어 주세요.';
+    if (!f.title.trim()) return '이름을 적어 주세요.';
+    const place = readPlace(f);
+    if (place.error) return place.error;
+    await store.saveItem(newItem(f, place, { url, note: f.note.trim() }));
+    lastRegion.set(f.region);
+    ui.bucket = { region: '전체', kind: '전체' };
+    toast('버킷리스트에 담았어요');
+    go('bucket');
+  },
+  async comment() {
+    const id = route().arg;
+    const text = (ui.form.comment || '').trim();
+    if (!text) return;
+    await store.refreshItem(id);
+    const it = findItem(id);
+    if (!it) { toast('지워진 항목이에요'); go('bucket'); return; }
+    it.comments.push({ by: me(), text, at: Date.now() });
+    try { await store.saveItem(it); } catch (e) { it.comments.pop(); throw e; }
+    ui.form.comment = '';
+    render();
+    const inp = $app.querySelector('input[name=comment]');
+    if (inp) inp.focus();
+  },
+  async write(_, form) {
+    const f = ui.form;
+    if (ui.busy) return '사진을 올리는 중이에요. 잠시만 기다려 주세요.';
+    let it = form.dataset.id ? findItem(form.dataset.id) : null;
+    if (!it) {
+      if (!f.title.trim()) return '어디 다녀왔는지 적어 주세요.';
+      const place = readPlace(f);
+      if (place.error) return place.error;
+      it = newItem(f, place);
+      lastRegion.set(f.region);
+    }
+    if (!f.date) return '다녀온 날을 골라 주세요.';
+    if (f.date > ymd(today())) return '다녀온 날이 오늘보다 뒤예요.';
+    if (!f.photos.length && !f.line.trim()) return '사진이나 한 줄 중 하나는 남겨 주세요.';
+    const before = { status: it.status, record: it.record };
+    it.status = 'done';
+    it.record = { date: f.date, line: f.line.trim(), photos: f.photos.slice(), by: me() };
+    try { await store.saveItem(it); } catch (e) { Object.assign(it, before); throw e; }
+    if (it.region !== '해외') ui.mapSel = it.region;
+    ui.form = {};
+    toast('기록으로 저장했어요');
+    go('records');
+  },
+  async settings() {
+    const f = ui.form;
+    const name = (f.name || '').trim();
+    const s = S().settings;
+    if (!name) return '내 이름을 적어 주세요.';
+    if (!s.alone && s.names.some((n, i) => n === name && s.ids[i] !== s.me)) return '애인과 같은 이름이에요. 구분되게 적어 주세요.';
+    if (!f.start || f.start > ymd(today())) return '사귀기 시작한 날을 확인해 주세요.';
+    if (name !== s.myName) await store.saveMyName(name);
+    if (f.start !== s.start) await store.saveSpace({ start: f.start });
+    toast('저장했어요');
+    go('home');
+  },
+};
+
+const act = {
+  'f-region': (v) => { ui.bucket.region = v; render(); },
+  'f-kind': (v) => { ui.bucket.kind = v; render(); },
+  'set-kind': (v) => { ui.form.kind = v; render(); },
+  'map-scope': (v) => { ui.mapScope = v; render(); },
+  'map-sel': (v) => { ui.mapSel = v; render(); },
+  'travel-scope': (v) => { ui.travelScope = v; render(); },
+  'auth-mode': () => { ui.authMode = ui.authMode === 'up' ? 'in' : 'up'; ui.err = ''; ui.info = ''; render(); },
+  'space-mode': (v) => { ui.spaceMode = v; ui.err = ''; render(); },
+  'copy-code': async () => {
+    try { await navigator.clipboard.writeText(S().settings.code); toast('초대 코드를 복사했어요'); }
+    catch { toast('복사하지 못했어요. 코드를 직접 적어 보내 주세요'); }
+    render();
+  },
+  taste: async (v) => {
+    const t = S().tastes;
+    const i = t.indexOf(v);
+    if (i >= 0) t.splice(i, 1); else t.push(v);
+    render();
+    await store.saveSpace();
+  },
+  'pick-place': async (name) => {
+    const p = PLACES.find((x) => x.name === name);
+    if (!p) return;
+    const place = { region: p.scope === '해외' ? '해외' : p.region, area: p.area || '', continent: p.continent || '', country: p.country || '' };
+    await store.saveItem(newItem({ title: p.name, kind: p.kind }, place, { note: p.desc }));
+    toast('버킷리스트에 담았어요');
+    render();
+  },
+  paste: async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      const url = cleanUrl(text);
+      if (!url) { ui.err = '복사해 둔 링크를 찾지 못했어요. 링크를 복사한 뒤 다시 눌러 주세요.'; }
+      else { ui.form.url = url; ui.err = ''; }
+    } catch {
+      ui.err = '붙여넣기 권한이 없어요. 링크 칸을 길게 눌러 직접 붙여넣어 주세요.';
+    }
+    render();
+  },
+  'rm-photo': async (id) => {
+    ui.form.photos = ui.form.photos.filter((p) => p !== id);
+    render();
+    await photos.remove([id]);
+  },
+  delete: async (id) => {
+    const it = findItem(id);
+    if (!it) return;
+    if (!confirm(`"${it.title}" 항목을 지울까요?\n사진과 댓글도 함께 지워지고 되돌릴 수 없어요.`)) return;
+    if (it.record) await photos.remove(it.record.photos);
+    const back = it.status === 'done' ? 'records' : 'bucket';
+    await store.removeItem(id);
+    toast('지웠어요');
+    go(back);
+  },
+  logout: async () => {
+    await store.signOut();
+    ui.form = {}; ui.err = ''; ui.info = ''; ui.authMode = 'in'; lastKey = '';
+    go('home');
+  },
+  wipe: async () => {
+    if (!confirm('버킷리스트와 기록, 사진을 모두 지울까요?\n애인 폰에서도 사라지고 되돌릴 수 없어요.')) return;
+    await store.wipe();
+    toast('모두 지웠어요');
+    go('home');
+  },
+  export: async () => {
+    const out = JSON.parse(JSON.stringify(S()));
+    out.photos = {};
+    for (const it of out.items) {
+      for (const id of (it.record ? it.record.photos : [])) {
+        const blob = await photos.getBlob(id);
+        if (blob) out.photos[id] = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });
+      }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: 'application/json' }));
+    a.download = `우리의기록_${ymd(today())}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    toast('자료를 내려받았어요');
+    render();
+  },
+};
+
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  e.preventDefault();
+  const fn = act[b.dataset.act];
+  if (fn) Promise.resolve().then(() => fn(b.dataset.arg)).catch((err) => { toast(friendly(err)); render(); });
+});
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  if (el.name && el.type !== 'file' && el.type !== 'password') ui.form[el.name] = el.value;
+});
+document.addEventListener('change', async (e) => {
+  const el = e.target;
+  if (el.hasAttribute('data-rerender')) { ui.form[el.name] = el.value; render(); return; }
+  if (el.hasAttribute('data-photo-input')) {
+    const form = ui.form;
+    const files = [...el.files].filter((f) => f.type.startsWith('image/')).slice(0, 6 - form.photos.length);
+    if (!files.length) return;
+    ui.busy = true; ui.err = ''; render();
+    for (const f of files) {
+      try { form.photos.push(await photos.add(f)); }
+      catch { ui.err = '올리지 못한 사진이 있어요. 연결을 확인하고 다시 골라 주세요.'; }
+    }
+    ui.busy = false; render();
+  }
+});
+let sending = false;
+document.addEventListener('submit', async (e) => {
+  const form = e.target.closest('[data-form]');
+  if (!form) return;
+  e.preventDefault();
+  if (sending) return;
+  sending = true;
+  const data = Object.fromEntries(new FormData(form));
+  Object.keys(data).forEach((k) => { if (typeof data[k] === 'string' && k !== 'pass') ui.form[k] = data[k]; });
+  let err;
+  try { err = await submit[form.dataset.form](data, form); }
+  catch (ex) { err = friendly(ex); }
+  sending = false;
+  if (typeof err === 'string') {
+    ui.err = err;
+    render();
+    const box = $app.querySelector('.err');
+    if (box) box.scrollIntoView({ block: 'center' });
+  }
+});
+window.addEventListener('hashchange', onRoute);
+
+// 애인이 올린 것을 받아 오기: 화면을 옮기거나 앱으로 돌아올 때 새로 읽는다.
+let lastSync = Date.now();
+async function sync() {
+  if (!store.user || !S().settings || Date.now() - lastSync < 10000) return;
+  lastSync = Date.now();
+  try { await store.load(); } catch { return; }
+  const el = document.activeElement;
+  const typing = el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
+  if (!typing && !['add', 'write', 'settings'].includes(route().name)) render();
+}
+window.addEventListener('hashchange', sync);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
+
+// 다른 앱에서 "공유"로 넘어온 링크 받기 (홈 화면에 추가한 뒤부터 쓰인다)
+(() => {
+  const q = new URLSearchParams(location.search);
+  const shared = cleanUrl(q.get('url') || '') || cleanUrl(q.get('text') || '');
+  if (shared) {
+    sessionStorage.setItem('uri.share', shared);
+    history.replaceState(null, '', location.pathname + '#/add');
+  }
+})();
+
+render();
+store.init()
+  .then(() => '', (e) => friendly(e))
+  .then((msg) => { ui.boot = false; lastKey = ''; onRoute(); if (msg) { ui.err = msg; render(); } });
