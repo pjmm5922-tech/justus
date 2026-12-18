@@ -128,6 +128,7 @@ const bio = {
   },
 };
 
+const MAX_PHOTOS = 50;
 const views = {};
 const NAV = [['home', '홈', I.home], ['bucket', '버킷', I.bucket], ['records', '기록', I.camera], ['map', '지도', I.map], ['travel', '여행', I.bag]];
 const nav = (cur) => `<nav class="nav" aria-label="주 메뉴">${NAV.map(([k, label, ic]) => `<a href="#/${k}" class="${k === cur ? 'on' : ''}"${k === cur ? ' aria-current="page"' : ''}>${I.svg(ic, 22, k === cur ? 2.1 : 1.8)}${label}</a>`).join('')}</nav>`;
@@ -421,10 +422,10 @@ views.write = (id) => {
            ${regionFields(f)}
            <div class="field"><span>종류</span><div class="chips">${KINDS.map((k) => chip(k, k === f.kind, 'set-kind')).join('')}</div></div>`}
       <label class="field"><span>다녀온 날</span><input class="input" type="date" name="date" value="${esc(f.date)}" max="${ymd(today())}"></label>
-      <div class="field"><span>사진 (최대 6장)</span>
+      <div class="field"><span>사진 (${f.photos.length}/${MAX_PHOTOS}장)</span>
         <div class="photos">
           ${f.photos.map((p, i) => `<div class="thumb"><img data-photo="${p}" alt="고른 사진 ${i + 1}"><button type="button" class="x" data-act="rm-photo" data-arg="${p}" aria-label="사진 ${i + 1} 빼기">${I.svg(I.x, 16, 2.4)}</button></div>`).join('')}
-          ${f.photos.length < 6 ? `<label class="addphoto" style="position:relative">${I.svg(I.plus, 22)}${ui.busy ? '불러오는 중' : '사진 고르기'}<input type="file" accept="image/*" multiple data-photo-input></label>` : ''}
+          ${f.photos.length < MAX_PHOTOS ? `<label class="addphoto" style="position:relative">${I.svg(I.plus, 22)}${ui.busy ? `올리는 중 ${esc(ui.busy)}` : '사진 고르기'}<input type="file" accept="image/*" multiple data-photo-input></label>` : ''}
         </div>
         <small>첫 번째 사진이 대표 사진이 되어 우리 지도를 채워요.</small>
       </div>
@@ -819,13 +820,18 @@ document.addEventListener('change', async (e) => {
   if (el.hasAttribute('data-rerender')) { ui.form[el.name] = el.value; render(); return; }
   if (el.hasAttribute('data-photo-input')) {
     const form = ui.form;
-    const files = [...el.files].filter((f) => f.type.startsWith('image/')).slice(0, 6 - form.photos.length);
+    const files = [...el.files].filter((f) => f.type.startsWith('image/')).slice(0, MAX_PHOTOS - form.photos.length);
+    const over = el.files.length > files.length;
     if (!files.length) return;
-    ui.busy = true; ui.err = ''; render();
+    ui.err = '';
+    let n = 0;
     for (const f of files) {
+      n += 1;
+      ui.busy = `${n}/${files.length}`; render();
       try { form.photos.push(await photos.add(f)); }
       catch { ui.err = '올리지 못한 사진이 있어요. 연결을 확인하고 다시 골라 주세요.'; }
     }
+    if (over && !ui.err) ui.err = `사진은 한 기록에 ${MAX_PHOTOS}장까지 담을 수 있어요. 넘는 사진은 빼고 올렸어요.`;
     ui.busy = false; render();
   }
 });
