@@ -1,7 +1,7 @@
-import { store, photos } from './store.js?v=27';
-import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=27';
-import { MAP_VIEW, MAP_UNITS } from './korea.js';
-import { WORLD_VIEW, WORLD } from './world.js';
+import { store, photos } from './store.js?v=28';
+import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=28';
+import { MAP_VIEW, MAP_UNITS } from './korea.js?v=28';
+import { WORLD_VIEW, WORLD } from './world.js?v=28';
 
 const $app = document.getElementById('app');
 const S = () => store.state;
@@ -642,14 +642,14 @@ views.bucket = () => {
   const regions = ['전체', ...new Set(all.map(filterRegion))];
   if (!regions.includes(f.region)) f.region = '전체';
   // 종류가 많아져서, 실제로 담긴 종류만 거르기 칩으로 보여 준다.
-  const kinds = ['전체', ...new Set([...KINDS.filter((k) => all.some((i) => i.kind === k)), ...all.map((i) => i.kind)])];
+  const kinds = ['전체', ...new Set([...KINDS, ...all.map((i) => i.kind)])];
   if (!kinds.includes(f.kind)) f.kind = '전체';
   const list = all.filter((i) => (f.region === '전체' || filterRegion(i) === f.region) && (f.kind === '전체' || i.kind === f.kind));
   const body = !all.length
     ? `<div class="empty"><img src="img/cafe.png" alt="카페에 앉은 곰과 고양이"><div class="h2">아직 담은 곳이 없어요</div><div class="body">인스타나 틱톡에서 본 곳의 링크를 담아 보세요.</div><a class="btn sm" href="#/add">${I.svg(I.plus, 18, 2.2)}첫 링크 담기</a></div>`
     : `<div class="col" style="gap:8px">
         <div class="row"><div class="filterlabel">지역</div><div class="chips scrollx">${regions.map((r) => chip(r, r === f.region, 'f-region')).join('')}</div></div>
-        <div class="row"><div class="filterlabel">종류</div><div class="chips scrollx">${kinds.map((k) => chip(k, k === f.kind, 'f-kind')).join('')}</div></div>
+        <div class="row" style="align-items:flex-start"><div class="filterlabel" style="padding-top:12px">종류</div><div class="chips">${kinds.map((k) => chip(k, k === f.kind, 'f-kind')).join('')}</div></div>
       </div>
       <div class="sub">가고 싶은 곳 <span class="strong">${list.length}</span>곳</div>
       <div class="col" style="gap:10px">${list.map(itemRow).join('') || '<div class="empty"><div class="body">여기에 맞는 곳이 아직 없어요.<br>링크 담기로 하나 넣어 보세요.</div></div>'}</div>`;
