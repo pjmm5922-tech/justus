@@ -191,7 +191,7 @@ const bio = {
 
 const MAX_PHOTOS = 50;
 const views = {};
-const NAV = [['home', '홈', I.home], ['bucket', '버킷', I.bucket], ['records', '기록', I.camera], ['map', '지도', I.map], ['travel', '여행', I.bag]];
+const NAV = [['home', '홈', I.home], ['bucket', '버킷', I.bucket], ['records', '기록', I.camera], ['map', '지도', I.map]];
 const nav = (cur) => `<nav class="nav" aria-label="주 메뉴">${NAV.map(([k, label, ic]) => `<a href="#/${k}" class="${k === cur ? 'on' : ''}"${k === cur ? ' aria-current="page"' : ''}>${k === cur ? '<span class="pillbg"></span>' : ''}${I.svg(ic, 22, k === cur ? 2.1 : 1.8)}<span>${label}</span></a>`).join('')}</nav>`;
 const backBar = (title, backTo, right = '') => `<div class="row"><a class="iconbtn" href="#/${backTo}" aria-label="뒤로">${I.svg(I.back)}</a><div class="h2 grow">${esc(title)}</div>${right}</div>`;
 
@@ -766,31 +766,6 @@ views.map = () => {
 };
 
 /* ---------- 여행 추천 ---------- */
-views.travel = () => {
-  const scope = ui.travelScope;
-  const tastes = S().tastes;
-  const list = PLACES.filter((p) => p.scope === scope)
-    .map((p) => ({ p, hit: p.tags.filter((t) => tastes.includes(t)).length }))
-    .filter((x) => !tastes.length || x.hit > 0)
-    .sort((a, b) => b.hit - a.hit);
-  return `<div class="scroll">
-    <div class="col"><h1 class="h1">여행 추천</h1><div class="sub">우리 취향을 고르면 맞는 곳을 보여 드려요</div></div>
-    <div class="seg">${['국내', '해외'].map((l) => `<button class="${l === scope ? 'on' : ''}" data-act="travel-scope" data-arg="${l}" aria-pressed="${l === scope}">${l}</button>`).join('')}</div>
-    <div class="field"><span>우리 취향 (여러 개 고를 수 있어요)</span><div class="chips">${TASTES.map((t) => chip(t, tastes.includes(t), 'taste')).join('')}</div></div>
-    <div class="sub">추천 <span class="strong">${list.length}</span>곳 · 앱에 미리 넣어 둔 목록이에요</div>
-    ${list.map(({ p }) => {
-      const where = p.scope === '해외' ? [p.country, p.area].filter(Boolean).join(' · ') : [p.region, p.area].filter(Boolean).join(' ');
-      const had = S().items.find((i) => i.title === p.name);
-      return `<div class="card col" style="gap:8px">
-        <div class="col" style="gap:2px"><div class="h2">${esc(p.name)}</div><div class="sub">${esc(where)} · ${esc(p.kind)}</div></div>
-        <div class="body">${esc(p.desc)}</div>
-        <div class="chips">${p.tags.map((t) => `<span class="tag${tastes.includes(t) ? ' warm' : ''}">${esc(t)}</span>`).join('')}</div>
-        ${had ? `<a class="btn sm light" href="#/item/${had.id}" style="align-self:flex-start">${I.svg(I.check, 18, 2.4)}담았어요 · 보기</a>`
-          : `<button class="btn sm" data-act="pick-place" data-arg="${esc(p.name)}" style="align-self:flex-start">${I.svg(I.plus, 18, 2.2)}버킷리스트에 담기</button>`}
-      </div>`;
-    }).join('') || '<div class="empty"><div class="body">고른 취향에 맞는 곳이 없어요.<br>취향을 하나 빼 보세요.</div></div>'}
-  </div>${nav('travel')}`;
-};
 
 /* ---------- 설정 ---------- */
 views.settings = () => {
