@@ -1,7 +1,7 @@
-import { store, photos } from './store.js?v=30';
-import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=30';
-import { MAP_VIEW, MAP_UNITS } from './korea.js?v=30';
-import { WORLD_VIEW, WORLD } from './world.js?v=30';
+import { store, photos } from './store.js?v=31';
+import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=31';
+import { MAP_VIEW, MAP_UNITS } from './korea.js?v=31';
+import { WORLD_VIEW, WORLD } from './world.js?v=31';
 
 const $app = document.getElementById('app');
 const S = () => store.state;
@@ -1742,3 +1742,23 @@ Promise.all([store.init(), bio.check()])
     if (store.hydrated) { lastSync = 0; sync(); } // 지난 내용으로 먼저 보여 줬으니 곧바로 새 내용을 받아 온다
     push.check().then(() => { if (route().name === 'settings') render(); }); // 알림 확인은 화면을 기다리게 하지 않는다
   });
+
+// 새 버전이 올라왔으면 스스로 새로 받는다. (폰은 예전 파일을 10분쯤 기억하기 때문)
+const VER = 31;
+let verAt = 0;
+async function checkVersion() {
+  if (Date.now() - verAt < 60000) return;
+  verAt = Date.now();
+  try {
+    const html = await (await fetch('index.html?t=' + Date.now(), { cache: 'no-store' })).text();
+    const n = Number((html.match(/app\.js\?v=(\d+)/) || [])[1]);
+    if (!n || n <= VER || sessionStorage.getItem('uri.upd') === String(n)) return;
+    const el = document.activeElement;
+    if (el && /^(INPUT|TEXTAREA)$/.test(el.tagName) && el.value) { verAt = 0; return; } // 글 쓰는 중이면 나중에
+    sessionStorage.setItem('uri.upd', String(n));
+    location.replace(location.pathname + '?u=' + n + location.hash);
+  } catch { /* 인터넷이 없으면 다음에 */ }
+}
+checkVersion();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
+setInterval(() => { if (!document.hidden) checkVersion(); }, 120000);
