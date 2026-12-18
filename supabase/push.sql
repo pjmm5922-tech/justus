@@ -18,3 +18,8 @@ create table if not exists public.push_subs (
 );
 alter table public.push_subs enable row level security;
 create index if not exists push_subs_user on public.push_subs (user_id);
+
+-- 알림 기능(notify)만 이 표들을 다룰 수 있게 권한을 준다. 앱(로그인한 사람)에게는 주지 않는다.
+grant select, insert, update, delete on public.push_config to service_role;
+grant select, insert, update, delete on public.push_subs to service_role;
+grant select on public.members to service_role;
