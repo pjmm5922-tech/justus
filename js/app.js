@@ -1,10 +1,11 @@
-import { store, photos } from './store.js?v=26';
-import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=26';
+import { store, photos } from './store.js?v=27';
+import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=27';
 import { MAP_VIEW, MAP_UNITS } from './korea.js';
+import { WORLD_VIEW, WORLD } from './world.js';
 
 const $app = document.getElementById('app');
 const S = () => store.state;
-const ui = { boot: true, authMode: 'in', spaceMode: 'new', info: '', form: {}, err: '', toast: '', bucket: { region: '전체', kind: '전체' }, mapScope: '국내', mapSel: '', mapZoom: 1, mapFocus: false, travelScope: '국내', busy: false };
+const ui = { boot: true, authMode: 'in', spaceMode: 'new', info: '', form: {}, err: '', toast: '', bucket: { region: '전체', kind: '전체' }, mapScope: '국내', mapSel: '', mapZoom: 1, worldSel: '', worldZoom: 1, mapFocus: false, travelScope: '국내', busy: false };
 
 /* ---------- 도우미 ---------- */
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -307,9 +308,11 @@ function render() {
   if (sc2 && r.name === 'chat' && store.user && S().settings) { if (stick) sc2.scrollTop = sc2.scrollHeight; markSeen(); }
   const mw2 = $app.querySelector('.mapwrap');
   if (mw2 && ui.mapFocus) {
-    const u = UNIT[ui.mapSel];
-    const k = mw2.scrollWidth / MAP_VIEW[0];
-    const [cx, cy] = u ? u.c : [MAP_VIEW[0] / 2, MAP_VIEW[1] / 2];
+    const world = mw2.classList.contains('world');
+    const u = world ? NATION[ui.worldSel] : UNIT[ui.mapSel];
+    const view = world ? WORLD_VIEW : MAP_VIEW;
+    const k = mw2.scrollWidth / view[0];
+    const [cx, cy] = u ? u.c : [view[0] / 2, view[1] / 2];
     mw2.scrollLeft = cx * k - mw2.clientWidth / 2;
     mw2.scrollTop = cy * k - mw2.clientHeight / 2;
     ui.mapFocus = false;
@@ -660,6 +663,29 @@ views.bucket = () => {
 };
 
 /* ---------- 지역 입력(담기·기록 공통) ---------- */
+/* ---------- 세계 지도: 적어 둔 나라·도시 이름으로 나라 찾기 ---------- */
+const NATION = Object.fromEntries(WORLD.map((u) => [u.n, u]));
+const NATION_ALIAS = {
+  미국: ['USA', 'US', '미합중국', '하와이', '뉴욕', 'LA', '로스앤젤레스', '샌프란시스코', '라스베이거스', '시애틀'], 일본: ['도쿄', '오사카', '후쿠오카', '교토', '삿포로', '오키나와', '홋카이도', '나고야', '유후인', 'JAPAN'],
+  베트남: ['다낭', '하노이', '호치민', '나트랑', '푸꾸옥', '달랏', '호이안'], 태국: ['타이', '방콕', '치앙마이', '푸켓', '파타야', '끄라비'], 대만: ['타이완', '타이베이', '타이페이', '가오슝', '타이중'],
+  중국: ['상하이', '베이징', '홍콩', '마카오', '칭다오', '장가계'], 필리핀: ['세부', '보라카이', '마닐라', '보홀'], 인도네시아: ['발리', '자카르타', '롬복'], 말레이시아: ['코타키나발루', '쿠알라룸푸르', '페낭'],
+  프랑스: ['파리', '니스', '리옹'], 영국: ['UK', '런던', '잉글랜드', '스코틀랜드', '에든버러'], 이탈리아: ['로마', '피렌체', '베니스', '베네치아', '밀라노', '나폴리'], 스페인: ['바르셀로나', '마드리드', '세비야', '그라나다'],
+  독일: ['베를린', '뮌헨', '프랑크푸르트'], 스위스: ['취리히', '인터라켄', '루체른', '제네바'], 호주: ['오스트레일리아', '시드니', '멜버른', '브리즈번', '골드코스트'], 뉴질랜드: ['오클랜드', '퀸스타운'],
+  캐나다: ['밴쿠버', '토론토', '퀘벡', '몬트리올'], 튀르키예: ['터키', '이스탄불', '카파도키아'], 체코: ['프라하'], 오스트리아: ['빈', '비엔나', '잘츠부르크', '할슈타트'], 헝가리: ['부다페스트'],
+  포르투갈: ['리스본', '포르투'], 네덜란드: ['암스테르담'], 그리스: ['아테네', '산토리니'], 아랍에미리트: ['UAE', '두바이', '아부다비'], 몽골: ['울란바토르'], 캄보디아: ['씨엠립', '앙코르와트'],
+  라오스: ['비엔티안', '루앙프라방', '방비엥'], 대한민국: ['한국'], 크로아티아: ['두브로브니크', '자그레브'], 아이슬란드: ['레이캬비크'], 이집트: ['카이로'], 멕시코: ['칸쿤'], 인도: ['델리', '뭄바이'], 네팔: ['카트만두'],
+};
+const NATION_KEYS = [...WORLD.map((u) => [u.n.replace(/\s/g, '').toUpperCase(), u.n]), ...Object.entries(NATION_ALIAS).flatMap(([n, list]) => list.map((a) => [a.toUpperCase(), n]))].sort((a, b) => b[0].length - a[0].length);
+function countryKey(it) {
+  const find = (text) => {
+    const t = (text || '').replace(/\s/g, '').toUpperCase();
+    if (t.length < 2) return '';
+    const hit = NATION_KEYS.find(([k]) => (k.length <= 2 ? t === k : t.includes(k)));
+    return hit ? hit[1] : '';
+  };
+  return find(it.country) || find(it.area) || find(it.title);
+}
+
 /* ---------- 캘린더 · 메모 (기록과 같은 보관함에 종류만 달리해 넣는다) ---------- */
 const events = () => S().items.filter((i) => i.type === 'event').sort((a, b) => (a.date + (a.time || '99') < b.date + (b.time || '99') ? -1 : 1));
 const memos = () => S().items.filter((i) => i.type === 'memo').sort((a, b) => b.updatedAt - a.updatedAt);
@@ -1100,32 +1126,40 @@ views.map = () => {
       ${lost.length ? `<div class="note">시·군을 몰라서 지도에 못 넣은 기록이 ${lost.length}개 있어요. 눌러서 "기록 고치기"로 시·군을 골라 주세요.${lost.map((r) => `<a class="listlink" href="#/item/${r.id}"><span class="grow" style="font-weight:600">${esc(r.title)}</span>${I.svg(I.next, 18)}</a>`).join('')}</div>` : ''}`;
   } else {
     const abroad = S().items.filter((i) => i.region === '해외');
-    const groups = {};
+    const by = {};
+    const lost = [];
     abroad.forEach((i) => {
-      const k = i.continent + '|' + i.country;
-      const g = (groups[k] = groups[k] || { continent: i.continent, country: i.country, done: [], want: [] });
+      const k = countryKey(i);
+      if (!k) { lost.push(i); return; }
+      const g = (by[k] = by[k] || { done: [], want: [] });
       (i.status === 'done' ? g.done : g.want).push(i);
     });
-    const gs = Object.values(groups);
-    const perLand = {};
-    const flags = gs.map((g) => {
-      const L = LANDS[g.continent] || LANDS['아시아'];
-      const n = (perLand[g.continent] = (perLand[g.continent] || 0) + 1) - 1;
-      const x = L.x + 6 + (n % 4) * 24;
-      const y = L.y + 2 + Math.floor(n / 4) * 22;
-      return `<div class="flag" style="left:${(x / 350) * 100}%;top:${(y / 200) * 100}%">${flag(g.done.length > 0, 24)}</div>`;
-    }).join('');
-    const nDone = gs.filter((g) => g.done.length).length;
-    body = `<div class="world" role="img" aria-label="세계 지도. 다녀온 나라 ${nDone}곳, 가고 싶은 나라 ${gs.length - nDone}곳">
-        ${Object.entries(LANDS).map(([name, L]) => `<div class="land" style="left:${(L.x / 350) * 100}%;top:${(L.y / 200) * 100}%;width:${(L.w / 350) * 100}%;height:${(L.h / 200) * 100}%">${name}</div>`).join('')}
-        ${flags}
+    const keys = Object.keys(by).sort((x, y) => by[y].done.length - by[x].done.length || x.localeCompare(y, 'ko'));
+    const visited = keys.filter((k) => by[k].done.length);
+    if (!NATION[ui.worldSel]) ui.worldSel = keys[0] || '';
+    const sel = ui.worldSel;
+    const z = ui.worldZoom;
+    const covers = visited.map((k) => { const r = by[k].done.find((x) => x.record.photos.length); return r ? [k, coverOf(r.record)] : null; }).filter(Boolean);
+    const svg = `<svg viewBox="0 0 ${WORLD_VIEW[0]} ${WORLD_VIEW[1]}" style="width:${z * 100}%" role="img" aria-label="세계 지도. 다녀온 나라 ${visited.length}곳, 가고 싶은 나라 ${keys.length - visited.length}곳">
+      <defs>${covers.map(([k], i) => `<clipPath id="wc${i}"><path d="${NATION[k].d}"/></clipPath>`).join('')}</defs>
+      ${WORLD.map((u) => `<path class="wu${by[u.n] ? (by[u.n].done.length ? ' v' : ' w') : ''}" d="${u.d}" data-act="world-sel" data-arg="${esc(u.n)}"><title>${esc(u.n)}</title></path>`).join('')}
+      ${covers.map(([k, p], i) => { const [x, y, w, h] = NATION[k].b; return `<image data-photo="${p}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid slice" clip-path="url(#wc${i})" pointer-events="none"/>`; }).join('')}
+      ${NATION[sel] ? `<path class="mo" d="${NATION[sel].d}"/>` : ''}
+    </svg>`;
+    const g = by[sel];
+    body = `<div class="between">
+        <div class="sub">다녀온 나라 <span class="strong">${visited.length}곳</span> · 가고 싶은 나라 <span class="strong">${keys.length - visited.length}곳</span></div>
+        <div class="zoom"><button class="iconbtn" data-act="world-zoom" data-arg="-1" aria-label="지도 작게"${z <= 1 ? ' disabled' : ''}>${I.svg('<path d="M5 12h14"/>', 20)}</button><button class="iconbtn" data-act="world-zoom" data-arg="1" aria-label="지도 크게"${z >= 8 ? ' disabled' : ''}>${I.svg(I.plus, 20)}</button></div>
       </div>
-      <div class="row" style="gap:16px;font-size:13px;color:var(--body)"><div class="row" style="gap:4px">${flag(true, 16)}다녀온 곳 ${nDone}</div><div class="row" style="gap:4px">${flag(false, 16)}가고 싶은 곳 ${gs.length - nDone}</div></div>
-      ${gs.length ? gs.map((g) => `<div class="card col" style="gap:4px">
-          <div class="row">${flag(g.done.length > 0)}<div class="h2">${esc(g.country)}</div></div>
-          ${[...g.done, ...g.want].map((r) => `<a class="listlink" href="#/item/${r.id}"><div class="col grow" style="gap:0"><div style="font-weight:600;overflow-wrap:anywhere">${esc(r.title)}</div><div class="sub">${r.status === 'done' ? fullDate(r.record.date) + ' 다녀옴' : '버킷리스트에 담겨 있어요'}</div></div>${I.svg(I.next, 18)}</a>`).join('')}
-        </div>`).join('')
-        : '<div class="empty"><div class="body">해외로 담거나 기록한 곳이 생기면<br>여기에 깃발이 꽂혀요.</div></div>'}`;
+      <div class="mapwrap world${z > 1 ? ' zoomed' : ''}">${svg}</div>
+      <div class="row sub" style="gap:14px;font-size:12px"><span class="row" style="gap:5px"><b class="sw v"></b>다녀온 나라</span><span class="row" style="gap:5px"><b class="sw w"></b>가고 싶은 나라</span><span>나라를 누르면 이름이 보여요</span></div>
+      ${keys.length ? `<div class="chips">${keys.map((k) => chip(k, k === sel, 'world-pick', k)).join('')}</div>` : ''}
+      ${NATION[sel] ? `<div class="card col" style="gap:6px">
+        <div class="h2">${esc(sel)}</div>
+        ${g ? [...g.done, ...g.want].map((r) => `<a class="listlink" href="#/item/${r.id}"><div class="col grow" style="gap:0"><div style="font-weight:600;overflow-wrap:anywhere">${esc(r.title)}</div><div class="sub">${r.status === 'done' ? tripDates(r.record) + ' 다녀옴' : '버킷리스트에 담겨 있어요'}</div></div>${I.svg(I.next, 18)}</a>`).join('')
+          : '<div class="body">아직 기록이 없어요. 다녀오면 이 나라 모양이 대표 사진으로 채워져요.</div>'}
+      </div>` : '<div class="card"><div class="body">해외로 담거나 기록한 곳이 생기면 그 나라에 색이 칠해지고, 다녀온 나라는 대표 사진으로 채워져요.</div></div>'}
+      ${lost.length ? `<div class="note">나라를 못 찾아서 지도에 못 넣은 항목이 ${lost.length}개 있어요. 눌러서 "고치기"로 나라 이름을 다시 적어 주세요. (싱가포르·몰디브처럼 아주 작은 나라는 이 지도에 없어요.)${lost.map((r) => `<a class="listlink" href="#/item/${r.id}"><span class="grow" style="font-weight:600">${esc(r.title)} · ${esc(r.country || '나라 없음')}</span>${I.svg(I.next, 18)}</a>`).join('')}</div>` : ''}`;
   }
   return `<div class="scroll">
     <div class="col"><h1 class="h1">우리 지도</h1><div class="sub">다녀온 곳은 그날의 대표 사진으로 채워져요</div></div>
@@ -1389,6 +1423,9 @@ const act = {
     const c = coverOf(it.record);
     viewPhotos([c, ...it.record.photos.filter((p) => p !== c)], Number(i) || 0);
   },
+  'world-sel': (v) => { ui.worldSel = v; render(); },
+  'world-pick': (v) => { ui.worldSel = v; if (ui.worldZoom < 4) ui.worldZoom = 4; ui.mapFocus = true; render(); },
+  'world-zoom': (v) => { ui.worldZoom = Math.max(1, Math.min(8, Number(v) > 0 ? ui.worldZoom * 2 : ui.worldZoom / 2)); ui.mapFocus = true; render(); },
   'map-zoom': (v) => { ui.mapZoom = Math.max(1, Math.min(4, ui.mapZoom + Number(v))); ui.mapFocus = true; render(); },
   'travel-scope': (v) => { ui.travelScope = v; render(); },
   'auth-mode': () => { ui.authMode = ui.authMode === 'up' ? 'in' : 'up'; ui.err = ''; ui.info = ''; render(); },
