@@ -1,5 +1,5 @@
-import { store, photos } from './store.js?v=25';
-import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=25';
+import { store, photos } from './store.js?v=26';
+import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=26';
 import { MAP_VIEW, MAP_UNITS } from './korea.js';
 
 const $app = document.getElementById('app');
@@ -240,8 +240,12 @@ if ('serviceWorker' in navigator) {
 
 const MAX_PHOTOS = 50;
 const views = {};
-const NAV = [['home', '홈', I.home], ['bucket', '버킷', I.bucket], ['records', '기록', I.camera], ['map', '지도', I.map], ['chat', '대화', I.chat]];
-const nav = (cur) => `<nav class="nav" aria-label="주 메뉴">${NAV.map(([k, label, ic]) => `<a href="#/${k}" class="${k === cur ? 'on' : ''}"${k === cur ? ' aria-current="page"' : ''}>${k === cur ? '<span class="pillbg"></span>' : ''}${I.svg(ic, 22, k === cur ? 2.1 : 1.8)}<span>${label}</span>${k === 'chat' && k !== cur && unread() ? '<span class="dot" aria-label="새 메시지"></span>' : ''}</a>`).join('')}</nav>`;
+const NAV = [['home', '홈', I.home], ['bucket', '버킷', I.bucket], null, ['map', '지도', I.map], ['chat', '대화', I.chat]];
+const nav = (cur) => `<nav class="nav" aria-label="주 메뉴">${NAV.map((n) => {
+  if (!n) return `<button class="fab" data-act="quick" aria-label="새로 만들기">${I.svg(I.plus, 26, 2.4)}</button>`;
+  const [k, label, ic] = n;
+  return `<a href="#/${k}" class="${k === cur ? 'on' : ''}"${k === cur ? ' aria-current="page"' : ''}>${I.svg(ic, 24, k === cur ? 2.1 : 1.7)}<span>${label}</span>${k === 'chat' && k !== cur && unread() ? '<span class="dot" aria-label="새 메시지"></span>' : ''}</a>`;
+}).join('')}</nav>`;
 const backBar = (title, backTo, right = '') => `<div class="row"><a class="iconbtn" href="#/${backTo}" aria-label="뒤로">${I.svg(I.back)}</a><div class="h2 grow">${esc(title)}</div>${right}</div>`;
 
 /* ---------- 화면 그리기와 전환 ---------- */
@@ -391,6 +395,37 @@ function ask({ title, body = '', ok = '확인', danger = false }) {
     requestAnimationFrame(() => el.classList.add('show'));
     el.querySelector('[data-no]').focus();
   });
+}
+// 가운데 + 버튼: 새로 만들 것을 고르는 창
+function quickSheet() {
+  const back = document.activeElement;
+  const el = document.createElement('div');
+  el.className = 'sheetwrap';
+  const rows = [['write', I.camera, '데이트 기록하기', '다녀온 곳에 사진과 한 줄'], ['add', I.bucket, '가고 싶은 곳 담기', '인스타·틱톡 링크'], ['event/' + ymd(new Date()), I.cal, '일정 추가', '캘린더에 넣기'], ['memo/new', I.memo, '메모 쓰기', '둘이 같이 쓰는 메모']];
+  el.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="새로 만들기">
+    <div class="grab" aria-hidden="true"></div>
+    ${rows.map(([to, ic, t, d]) => `<a class="qrow" href="#/${to}"><span class="lead">${I.svg(ic, 22, 1.7)}</span><span class="col grow" style="gap:0"><b>${t}</b><span class="sub">${d}</span></span>${I.svg(I.next, 18)}</a>`).join('')}
+    <button class="btn light" data-no>닫기</button>
+  </div>`;
+  const close = () => {
+    document.removeEventListener('keydown', onKey);
+    el.classList.remove('show');
+    setTimeout(() => el.remove(), calm() ? 0 : 220);
+  };
+  const onKey = (e) => {
+    if (e.key === 'Escape') { close(); if (back && back.isConnected) back.focus(); }
+    if (e.key === 'Tab') {
+      const f = [...el.querySelectorAll('a,button')];
+      const i = f.indexOf(document.activeElement);
+      e.preventDefault();
+      f[(i + (e.shiftKey ? f.length - 1 : 1)) % f.length].focus();
+    }
+  };
+  el.addEventListener('click', (e) => { if (e.target === el || e.target.closest('[data-no]') || e.target.closest('a')) close(); });
+  document.addEventListener('keydown', onKey);
+  document.body.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('show'));
+  el.querySelector('a').focus();
 }
 function viewPhotos(ids, index) {
   const back = document.activeElement;
@@ -547,37 +582,43 @@ views.home = () => {
   const s = S().settings;
   const t = together();
   const rm = reminder();
-  return `<div class="scroll">
+  const recs = doneItems().slice(0, 6);
+  const wants = bucketItems().sort((x, y) => y.createdAt - x.createdAt).slice(0, 4);
+  const today = ymd(new Date());
+  const soon = events().filter((e) => e.date >= today).slice(0, 3);
+  return `<div class="scroll home">
     <div class="between">
-      <div style="font-size:14px;font-weight:700">우리의기록</div>
-      <a class="pill" href="#/settings">${I.svg(I.lock, 15)}둘만 보는 공간</a>
+      <div class="couple">${esc(s.names[0])} &amp; ${esc(s.names[1])}</div>
+      <a class="me" href="#/settings" aria-label="설정 · 둘만 보는 공간"><img src="img/icon-192.png" alt=""></a>
     </div>
-    <div class="col">
-      <h1 class="h1 s">${esc(josa(s.names[0], '과', '와'))} ${esc(josa(s.names[1], '이', '가'))} 함께한 지<br><span class="num" data-count="${t.days}">${comma(t.days)}</span>일째예요</h1>
-      <div class="sub">${fullDate(s.start)}부터 · ${t.n}주년은 ${t.next.getMonth() + 1}월 ${t.next.getDate()}일이에요</div>
+    <div class="rule" aria-hidden="true"></div>
+    <div class="herorow">
+      <h1 class="since"><span class="k">함께한 지</span><span class="serif"><span class="num" data-count="${t.days}">${comma(t.days)}</span>일</span><span class="d">${s.start.replace(/-/g, '.')}부터</span></h1>
+      <img src="img/room-cut.png" alt="소파에 나란히 앉은 고양이와 곰">
     </div>
-    <img class="hero" src="img/room.png" alt="소파에 나란히 앉은 고양이와 곰">
-    <div class="stats">
-      <div class="stat"><b>${comma(t.days)}</b><span>함께한 날</span></div>
-      <div class="stat"><b>${t.left === 0 ? '오늘' : 'D-' + t.left}</b><span>${t.n}주년</span></div>
-      <div class="stat"><b>${bucketItems().length}</b><span>버킷</span></div>
-      <div class="stat"><b>${doneItems().length}</b><span>기록</span></div>
-    </div>
+    <a class="line-row" href="#/cal">
+      <span class="lead">${I.svg(I.cal, 24, 1.7)}</span><b>${t.n}주년</b><i aria-hidden="true"></i><span class="dd">${t.left === 0 ? '오늘' : 'D-' + t.left}</span><span class="grow"></span>${I.svg(I.next, 18)}
+    </a>
+    ${s.alone ? inviteCard() : ''}
     ${rm ? `<a class="remind" href="#/item/${rm.id}">
       <div class="bell">${I.svg(I.bell)}</div>
       <div class="col grow" style="gap:2px"><div class="k">예전에 여기 가고 싶어 했어요</div><div class="t">${esc(rm.title)}</div><div class="m">${ago(rm.createdAt)} ${esc(nameOf(rm.by))}님이 담았어요 · ${esc(placeLabel(rm))}</div></div>
       ${I.svg(I.next, 18)}
     </a>` : ''}
-    ${s.alone ? inviteCard() : ''}
-    <div class="shortcuts">
-      <a href="#/write"><div class="ic" style="background:#F5E6D8;color:#8A4A12">${I.svg(I.camera, 20)}</div><b>기록하기</b><span>데이트</span></a>
-      <a href="#/add"><div class="ic" style="background:#F8ECD0;color:#7A5A0A">${I.svg(I.plus, 20)}</div><b>링크 담기</b><span>가고 싶은 곳</span></a>
-      <a href="#/map"><div class="ic" style="background:#E3EBF2;color:#2F4E6E">${I.svg(I.map, 20)}</div><b>우리 지도</b><span>다녀온 곳</span></a>
-      <a href="#/bucket"><div class="ic" style="background:#E6EDDF;color:#3E5A2A">${I.svg(I.list, 20)}</div><b>버킷리스트</b><span>전체 보기</span></a>
-      <a href="#/cal"><div class="ic" style="background:#E3E8F5;color:#2F3E6E">${I.svg(I.cal, 20)}</div><b>캘린더</b><span>우리 일정</span></a>
-      <a href="#/memos"><div class="ic" style="background:#F8ECD6;color:#7A5A12">${I.svg(I.memo, 20)}</div><b>메모</b><span>같이 쓰기</span></a>
-    </div>
-    ${upcomingCard()}
+    ${soon.length ? `<section class="sec"><div class="sechead"><h2>다가오는 일정</h2><a href="#/cal">전체 보기 ${I.svg(I.next, 16)}</a></div>
+      ${soon.map((e) => `<a class="plain-row" href="#/event/${e.id}"><span class="dd sm">${dday(e.date)}</span><span class="col grow" style="gap:0;min-width:0"><span class="t one">${esc(e.title)}</span><span class="sub one">${dText(e.date)} · ${timeText(e.time)}</span></span></a>`).join('')}</section>` : ''}
+    <section class="sec"><div class="sechead"><h2>우리의 추억</h2><a href="#/records">전체 보기 ${I.svg(I.next, 16)}</a></div>
+      ${recs.length ? `<div class="memrow">${recs.map((r) => `<a class="mem" href="#/item/${r.id}"><span class="ph">${r.record.photos.length ? `<img data-photo="${coverOf(r.record)}" alt="">` : I.svg(I.camera, 24, 1.6)}</span><span class="t one">${esc(r.title)}</span><span class="sub one">${mdText(r.record.date)} · ${esc(placeLabel(r))}</span></a>`).join('')}</div>`
+        : `<a class="hollow" href="#/write">${I.svg(I.camera, 22, 1.7)}<span>첫 데이트 기록을 남겨 보세요</span></a>`}
+    </section>
+    <section class="sec"><div class="sechead"><h2>함께 하고 싶은 것</h2><a href="#/bucket">전체 보기 ${I.svg(I.next, 16)}</a></div>
+      ${wants.length ? wants.map((w) => `<a class="plain-row" href="#/item/${w.id}"><span class="ring" aria-hidden="true"></span><span class="col grow" style="gap:0;min-width:0"><span class="t one">${esc(w.title)}</span><span class="sub one">${esc(placeLabel(w))} · ${esc(w.kind)}</span></span></a>`).join('')
+        : `<a class="hollow" href="#/add">${I.svg(I.plus, 22, 1.7)}<span>가고 싶은 곳을 담아 보세요</span></a>`}
+    </section>
+    <section class="sec">
+      <a class="plain-row" href="#/cal"><span class="lead">${I.svg(I.cal, 22, 1.7)}</span><span class="t grow">캘린더</span>${I.svg(I.next, 18)}</a>
+      <a class="plain-row" href="#/memos"><span class="lead">${I.svg(I.memo, 22, 1.7)}</span><span class="t grow">같이 쓰는 메모</span>${I.svg(I.next, 18)}</a>
+    </section>
   </div>${nav('home')}`;
 };
 
@@ -1340,6 +1381,7 @@ const act = {
     toast('지웠어요');
     go(it.type === 'event' ? 'cal' : 'memos');
   },
+  quick: () => quickSheet(),
   'chat-save': (url) => { sessionStorage.setItem('uri.share', url); go('add'); },
   'view-photo': (i) => {
     const it = findItem(route().arg);
