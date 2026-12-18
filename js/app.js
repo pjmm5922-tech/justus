@@ -123,6 +123,7 @@ const I = {
   list: '<path d="M4 7l2 2 3-3M4 15l2 2 3-3M13 8h7M13 16h7"/>',
   x: '<path d="M6 6l12 12M18 6L6 18"/>',
   out: '<path d="M14 5h5v5M19 5l-8 8M11 6H6a1 1 0 00-1 1v11a1 1 0 001 1h11a1 1 0 001-1v-5"/>',
+  pencil: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',
 };
 const flag = (done, size = 22) => `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="${done ? '#E8703A' : '#FFFFFF'}" stroke="${done ? '#B4491A' : '#2F3E4E'}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5h11l-2 4 2 4H6z"/><path d="M6 21V4" fill="none"/></svg>`;
@@ -179,7 +180,7 @@ const MAX_PHOTOS = 50;
 const views = {};
 const NAV = [['home', '홈', I.home], ['bucket', '버킷', I.bucket], ['records', '기록', I.camera], ['map', '지도', I.map], ['travel', '여행', I.bag]];
 const nav = (cur) => `<nav class="nav" aria-label="주 메뉴">${NAV.map(([k, label, ic]) => `<a href="#/${k}" class="${k === cur ? 'on' : ''}"${k === cur ? ' aria-current="page"' : ''}>${k === cur ? '<span class="pillbg"></span>' : ''}${I.svg(ic, 22, k === cur ? 2.1 : 1.8)}<span>${label}</span></a>`).join('')}</nav>`;
-const backBar = (title, backTo) => `<div class="row"><a class="iconbtn" href="#/${backTo}" aria-label="뒤로">${I.svg(I.back)}</a><div class="h2">${esc(title)}</div></div>`;
+const backBar = (title, backTo, right = '') => `<div class="row"><a class="iconbtn" href="#/${backTo}" aria-label="뒤로">${I.svg(I.back)}</a><div class="h2 grow">${esc(title)}</div>${right}</div>`;
 
 /* ---------- 화면 그리기와 전환 ---------- */
 const DEPTH = { home: 0, bucket: 0, records: 0, map: 0, travel: 0, settings: 1, add: 1, item: 1, write: 2 };
@@ -188,6 +189,7 @@ const buzz = (ms = 8) => { try { if (navigator.vibrate) navigator.vibrate(ms); }
 const scrollMemo = {};
 let lastKey = '';
 let lastName = '';
+let lastDepth = 0;
 let entering = '';
 
 function onRoute() {
@@ -198,12 +200,13 @@ function onRoute() {
   if (!changed) { render(); return; }
   const sc = $app.querySelector('.scroll');
   if (sc && lastKey) scrollMemo[lastKey] = sc.scrollTop;
-  const from = DEPTH[lastName] ?? 0;
-  const to = DEPTH[r.name] ?? 0;
+  const from = lastDepth;
+  const to = r.arg && r.name === 'add' ? 2 : DEPTH[r.name] ?? 0;
   const dir = !lastName ? 'tab' : to > from ? 'forward' : to < from ? 'back' : 'tab';
   initForm(r);
   lastKey = key;
   lastName = r.name;
+  lastDepth = to;
   const draw = () => {
     entering = dir;
     render();
@@ -365,7 +368,10 @@ function initForm(r) {
   } else if (r.name === 'add') {
     const shared = sessionStorage.getItem('uri.share') || '';
     sessionStorage.removeItem('uri.share');
-    ui.form = { url: shared, title: '', region: last, area: '', sgg: guessUnit(last, ''), continent: '아시아', country: '', kind: '맛집', note: '' };
+    const it = r.arg ? findItem(r.arg) : null;
+    ui.form = it
+      ? { url: it.url || '', title: it.title, region: it.region, area: it.area || '', sgg: unitKey(it), continent: it.continent || '아시아', country: it.country || '', kind: it.kind, note: it.note || '' }
+      : { url: shared, title: '', region: last, area: '', sgg: guessUnit(last, ''), continent: '아시아', country: '', kind: '맛집', note: '' };
   } else if (r.name === 'write') {
     const it = r.arg ? findItem(r.arg) : null;
     const rec = it && it.record;
@@ -556,12 +562,13 @@ function readPlace(f, needUnit) {
 }
 
 /* ---------- 링크 담기 ---------- */
-views.add = () => {
+views.add = (id) => {
+  const editing = id ? findItem(id) : null;
   const f = ui.form;
   const src = f.url.trim() ? sourceOf(cleanUrl(f.url) || '') : '';
   return `<div class="scroll">
-    ${backBar('링크 담기', 'bucket')}
-    <form data-form="add" class="col" style="gap:14px" novalidate>
+    ${backBar(editing ? '가고 싶은 곳 고치기' : '링크 담기', editing ? 'item/' + editing.id : 'bucket')}
+    <form data-form="add" data-id="${editing ? editing.id : ''}" class="col" style="gap:14px" novalidate>
       <label class="field"><span>링크 (선택)</span>
         <div class="row"><input class="input grow" name="url" inputmode="url" value="${esc(f.url)}" placeholder="인스타·틱톡 링크 붙여넣기" autocomplete="off">
         <button type="button" class="btn sm light" data-act="paste">붙여넣기</button></div>
@@ -572,7 +579,7 @@ views.add = () => {
       <div class="field"><span>종류</span><div class="chips">${KINDS.map((k) => chip(k, k === f.kind, 'set-kind')).join('')}</div></div>
       <label class="field"><span>한마디 (선택)</span><textarea name="note" maxlength="200" placeholder="왜 가고 싶은지 적어 두면 좋아요">${esc(f.note)}</textarea></label>
       ${ui.err ? `<div class="err" role="alert">${esc(ui.err)}</div>` : ''}
-      <button class="btn" type="submit">버킷리스트에 담기</button>
+      <button class="btn" type="submit">${editing ? '고친 내용 저장' : '버킷리스트에 담기'}</button>
     </form>
   </div>`;
 };
@@ -586,7 +593,7 @@ views.item = (id) => {
   let host = '';
   try { host = it.url ? new URL(it.url).hostname.replace(/^www\./, '') : ''; } catch { /* 주소 아님 */ }
   return `<div class="scroll">
-    ${backBar(done ? '데이트 기록' : '가고 싶은 곳', done ? 'records' : 'bucket')}
+    ${backBar(done ? '데이트 기록' : '가고 싶은 곳', done ? 'records' : 'bucket', `<a class="pill" href="#/${done ? 'write' : 'add'}/${it.id}">${I.svg(I.pencil, 16)}고치기</a>`)}
     ${done && it.record.photos.length ? `<button class="photobtn" data-act="view-photo" data-arg="0" aria-label="대표 사진 크게 보기"><img class="cover" data-photo="${coverOf(it.record)}" alt="${esc(it.title)} 대표 사진"></button>` : ''}
     <div class="col" style="gap:8px">
       <h1 class="h1 s" style="overflow-wrap:anywhere">${esc(it.title)}</h1>
@@ -854,13 +861,22 @@ const submit = {
     lastKey = '';
     go('home');
   },
-  async add() {
+  async add(_, form) {
     const f = ui.form;
     const url = cleanUrl(f.url);
     if (url === null) return '링크 주소가 올바르지 않아요. 다시 붙여넣어 주세요.';
     if (!f.title.trim()) return '이름을 적어 주세요.';
     const place = readPlace(f);
     if (place.error) return place.error;
+    const old = form.dataset.id ? findItem(form.dataset.id) : null;
+    if (old) {
+      const before = { ...old };
+      Object.assign(old, { title: f.title.trim(), url, ...place, kind: f.kind, note: f.note.trim() });
+      try { await store.saveItem(old); } catch (e) { Object.assign(old, before); throw e; }
+      toast('고쳤어요');
+      go('item/' + old.id);
+      return;
+    }
     await store.saveItem(newItem(f, place, { url, note: f.note.trim() }));
     lastRegion.set(f.region);
     ui.bucket = { region: '전체', kind: '전체' };
