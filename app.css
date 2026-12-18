@@ -184,3 +184,7 @@ h1, h2, p { margin: 0; }
 @media (prefers-reduced-motion: no-preference) {
   .btn, .chip, .seg button, .tile { transition: background-color .15s, color .15s, border-color .15s; }
 }
+
+.thumb .pick { position: absolute; inset: 0; padding: 0; border: 0; background: none; }
+.thumb.cover { outline: 3px solid #F6C95C; outline-offset: -3px; }
+.covertag { position: absolute; left: 6px; bottom: 6px; padding: 1px 8px; border-radius: 9px; background: #F6C95C; font-size: 12px; font-weight: 700; color: var(--ink); pointer-events: none; }

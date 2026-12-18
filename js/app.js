@@ -1,5 +1,5 @@
 import { store, photos } from './store.js';
-import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES } from './data.js';
+import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js';
 
 const $app = document.getElementById('app');
 const S = () => store.state;
@@ -54,6 +54,26 @@ function cleanUrl(raw) {
 const placeLabel = (it) => (it.region === '해외' ? [it.country || '해외', it.area].filter(Boolean).join(' · ') : [it.region, it.area].filter(Boolean).join(' '));
 const bucketItems = () => S().items.filter((i) => i.status === 'bucket');
 const doneItems = () => S().items.filter((i) => i.status === 'done').sort((a, b) => (a.record.date < b.record.date ? 1 : -1));
+// 기록 도우미: 대표 사진, 몇 박 며칠, 날짜 범위
+const coverOf = (rec) => (rec.cover && rec.photos.includes(rec.cover) ? rec.cover : rec.photos[0]);
+const tripText = (rec) => (rec.nights > 0 ? `${rec.nights}박 ${rec.nights + 1}일` : '');
+function tripDates(rec) {
+  if (!(rec.nights > 0)) return fullDate(rec.date);
+  const end = parseYmd(rec.date); end.setDate(end.getDate() + rec.nights);
+  return `${fullDate(rec.date)} ~ ${end.getMonth() + 1}월 ${end.getDate()}일`;
+}
+// "안동" → "경북": 적은 글자에 들어 있는 도시 이름 중 가장 긴 것으로 지도 칸을 고른다.
+const CITY_KEYS = Object.entries(CITY).flatMap(([sido, names]) => names.map((n) => [n, sido])).sort((a, b) => b[0].length - a[0].length);
+function guessSido(text) {
+  const t = (text || '').replace(/\s/g, '');
+  if (t.length < 2) return '';
+  const hit = CITY_KEYS.find(([n]) => t.includes(n));
+  return hit ? hit[1] : '';
+}
+const cityHint = (text, region) => {
+  if (!(text || '').trim()) return '도시 이름을 적으면 지도 칸을 알아서 골라요. 예: 안동 → 경북';
+  return guessSido(text) ? `지도에서는 ${region} 칸에 채워져요.` : '아래에서 지도 칸을 직접 골라 주세요.';
+};
 const findItem = (id) => S().items.find((i) => i.id === id);
 const me = () => S().settings.me;
 const nameOf = (uid) => { const s = S().settings; const i = s.ids.indexOf(uid); return i >= 0 ? s.names[i] : '알 수 없음'; };
@@ -181,7 +201,14 @@ function initForm(r) {
     sessionStorage.removeItem('uri.share');
     ui.form = { url: shared, title: '', region: last, area: '', continent: '아시아', country: '', kind: '맛집', note: '' };
   } else if (r.name === 'write') {
-    ui.form = { title: '', region: last, area: '', continent: '아시아', country: '', kind: '여행', date: ymd(today()), line: '', photos: [] };
+    const it = r.arg ? findItem(r.arg) : null;
+    const rec = it && it.record;
+    ui.form = {
+      title: it ? it.title : '', region: it ? it.region : last, area: it ? it.area || '' : '',
+      continent: (it && it.continent) || '아시아', country: (it && it.country) || '', kind: it ? it.kind : '여행',
+      date: rec ? rec.date : ymd(today()), nights: String(rec ? rec.nights || 0 : 0), line: rec ? rec.line : '',
+      photos: rec ? rec.photos.slice() : [], cover: rec ? coverOf(rec) || '' : '', orig: rec ? rec.photos.slice() : [],
+    };
   } else if (r.name === 'item') {
     ui.form = { comment: '' };
   } else if (r.name === 'settings' && s) {
@@ -341,7 +368,12 @@ views.bucket = () => {
 /* ---------- 지역 입력(담기·기록 공통) ---------- */
 function regionFields(f) {
   const opts = [...SIDO.slice().sort((a, b) => a.localeCompare(b, 'ko')), '해외'];
-  return `<label class="field"><span>지역</span><select name="region" data-rerender>${opts.map((o) => `<option${o === f.region ? ' selected' : ''}>${o}</option>`).join('')}</select></label>
+  const sel = `<select name="region" data-rerender>${opts.map((o) => `<option${o === f.region ? ' selected' : ''}>${o}</option>`).join('')}</select>`;
+  if (f.region !== '해외') {
+    return `<label class="field"><span>어디 (도시나 동네)</span><input class="input" name="area" value="${esc(f.area)}" maxlength="20" placeholder="예: 안동, 전포동" autocomplete="off"><small data-city-hint>${esc(cityHint(f.area, f.region))}</small></label>
+    <label class="field"><span>지도에 채워질 칸</span>${sel}</label>`;
+  }
+  return `<label class="field"><span>지역</span>${sel}</label>
   ${f.region === '해외'
     ? `<label class="field"><span>대륙</span><select name="continent">${CONTINENTS.map((o) => `<option${o === f.continent ? ' selected' : ''}>${o}</option>`).join('')}</select></label>
        <label class="field"><span>나라</span><input class="input" name="country" value="${esc(f.country)}" maxlength="20" placeholder="예: 일본"></label>
@@ -386,14 +418,14 @@ views.item = (id) => {
   try { host = it.url ? new URL(it.url).hostname.replace(/^www\./, '') : ''; } catch { /* 주소 아님 */ }
   return `<div class="scroll">
     ${backBar(done ? '데이트 기록' : '가고 싶은 곳', done ? 'records' : 'bucket')}
-    ${done && it.record.photos.length ? `<img class="cover" data-photo="${it.record.photos[0]}" alt="${esc(it.title)} 대표 사진">` : ''}
+    ${done && it.record.photos.length ? `<img class="cover" data-photo="${coverOf(it.record)}" alt="${esc(it.title)} 대표 사진">` : ''}
     <div class="col" style="gap:8px">
       <h1 class="h1 s" style="overflow-wrap:anywhere">${esc(it.title)}</h1>
-      <div class="chips"><span class="tag">${esc(placeLabel(it))}</span><span class="tag">${esc(it.kind)}</span>${done ? `<span class="tag warm">${fullDate(it.record.date)} 다녀옴</span>` : ''}</div>
+      <div class="chips"><span class="tag">${esc(placeLabel(it))}</span><span class="tag">${esc(it.kind)}</span>${done && tripText(it.record) ? `<span class="tag warm">${tripText(it.record)}</span>` : ''}${done ? `<span class="tag warm">${tripDates(it.record)} 다녀옴</span>` : ''}</div>
       <div class="sub">${ago(it.createdAt)} ${esc(nameOf(it.by))}님이 담았어요</div>
     </div>
     ${done ? `<div class="card"><div class="body" style="font-size:16px;line-height:24px;color:var(--ink);overflow-wrap:anywhere">${esc(it.record.line) || '한 줄은 남기지 않았어요.'}</div></div>` : ''}
-    ${done && it.record.photos.length > 1 ? `<div class="photos">${it.record.photos.slice(1).map((p) => `<div class="thumb"><img data-photo="${p}" alt="${esc(it.title)} 사진"></div>`).join('')}</div>` : ''}
+    ${done && it.record.photos.length > 1 ? `<div class="photos">${it.record.photos.filter((p) => p !== coverOf(it.record)).map((p) => `<div class="thumb"><img data-photo="${p}" alt="${esc(it.title)} 사진"></div>`).join('')}</div>` : ''}
     ${it.url ? `<a class="linkcard${src === '틱톡' ? ' warm' : ''}" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">
       <div class="col grow" style="gap:2px"><div class="h2">${esc(src)}에서 원본 보기</div><div class="u">${esc(host)}</div></div>${I.svg(I.out, 20)}</a>` : ''}
     ${it.note ? `<div class="note">${esc(it.note)}</div>` : ''}
@@ -406,6 +438,7 @@ views.item = (id) => {
       </form>
     </div>
     ${done ? '' : `<a class="btn yellow" href="#/write/${it.id}">${I.svg(I.check, 20, 2.4)}다녀왔어요 · 기록 남기기</a>`}
+    ${done ? `<a class="btn light" href="#/write/${it.id}">기록 고치기</a>` : ''}
     <button class="btn text danger" data-act="delete" data-arg="${it.id}" style="align-self:center">이 ${done ? '기록' : '항목'} 지우기</button>
   </div>`;
 };
@@ -414,25 +447,27 @@ views.item = (id) => {
 views.write = (id) => {
   const it = id ? findItem(id) : null;
   const f = ui.form;
+  const editing = !!(it && it.status === 'done');
+  const cover = f.photos.includes(f.cover) ? f.cover : f.photos[0];
   return `<div class="scroll">
-    ${backBar('다녀온 기록 남기기', it ? 'item/' + it.id : 'home')}
+    ${backBar(editing ? '기록 고치기' : '다녀온 기록 남기기', it ? 'item/' + it.id : 'home')}
     <form data-form="write" data-id="${it ? it.id : ''}" class="col" style="gap:14px" novalidate>
-      ${it ? `<div class="card flat"><div class="h2">${esc(it.title)}</div><div class="sub">${esc(placeLabel(it))} · ${esc(it.kind)}</div></div>`
-        : `<label class="field"><span>어디 다녀왔나요?</span><input class="input" name="title" value="${esc(f.title)}" maxlength="40" placeholder="예: 송정 바다 산책" autocomplete="off"></label>
-           ${regionFields(f)}
-           <div class="field"><span>종류</span><div class="chips">${KINDS.map((k) => chip(k, k === f.kind, 'set-kind')).join('')}</div></div>`}
-      <label class="field"><span>다녀온 날</span><input class="input" type="date" name="date" value="${esc(f.date)}" max="${ymd(today())}"></label>
+      <label class="field"><span>어디 다녀왔나요?</span><input class="input" name="title" value="${esc(f.title)}" maxlength="40" placeholder="예: 안동 하회마을" autocomplete="off"></label>
+      ${regionFields(f)}
+      <div class="field"><span>종류</span><div class="chips">${KINDS.map((k) => chip(k, k === f.kind, 'set-kind')).join('')}</div></div>
+      <label class="field"><span>다녀온 날 (첫날)</span><input class="input" type="date" name="date" value="${esc(f.date)}" max="${ymd(today())}"></label>
+      <label class="field"><span>몇 박 며칠</span><select name="nights">${Array.from({ length: 15 }, (_, n) => `<option value="${n}"${String(n) === String(f.nights) ? ' selected' : ''}>${n ? `${n}박 ${n + 1}일` : '당일'}</option>`).join('')}</select></label>
       <div class="field"><span>사진 (${f.photos.length}/${MAX_PHOTOS}장)</span>
         <div class="photos">
-          ${f.photos.map((p, i) => `<div class="thumb"><img data-photo="${p}" alt="고른 사진 ${i + 1}"><button type="button" class="x" data-act="rm-photo" data-arg="${p}" aria-label="사진 ${i + 1} 빼기">${I.svg(I.x, 16, 2.4)}</button></div>`).join('')}
+          ${f.photos.map((p, i) => `<div class="thumb${p === cover ? ' cover' : ''}"><button type="button" class="pick" data-act="set-cover" data-arg="${p}" aria-pressed="${p === cover}" aria-label="사진 ${i + 1}${p === cover ? ' (대표 사진)' : '을 대표 사진으로 정하기'}"><img data-photo="${p}" alt=""></button>${p === cover ? '<span class="covertag">대표</span>' : ''}<button type="button" class="x" data-act="rm-photo" data-arg="${p}" aria-label="사진 ${i + 1} 빼기">${I.svg(I.x, 16, 2.4)}</button></div>`).join('')}
           ${f.photos.length < MAX_PHOTOS ? `<label class="addphoto" style="position:relative">${I.svg(I.plus, 22)}${ui.busy ? `올리는 중 ${esc(ui.busy)}` : '사진 고르기'}<input type="file" accept="image/*" multiple data-photo-input></label>` : ''}
         </div>
-        <small>첫 번째 사진이 대표 사진이 되어 우리 지도를 채워요.</small>
+        <small>사진을 누르면 대표 사진으로 정해져요. 함께 찍은 사진으로 골라 보세요. 대표 사진이 우리 지도를 채워요.</small>
       </div>
       <label class="field"><span>한 줄</span><textarea name="line" maxlength="200" placeholder="그날 어땠는지 한 줄로 남겨요">${esc(f.line)}</textarea></label>
-      <div class="note">저장하면 ${it ? '버킷리스트에서 데이트 기록으로 옮겨지고, ' : ''}우리 지도에도 채워져요. 사진과 글은 두 사람만 볼 수 있어요.</div>
+      <div class="note">저장하면 ${it && !editing ? '버킷리스트에서 데이트 기록으로 옮겨지고, ' : ''}우리 지도에도 채워져요. 사진과 글은 두 사람만 볼 수 있어요.</div>
       ${ui.err ? `<div class="err" role="alert">${esc(ui.err)}</div>` : ''}
-      <button class="btn" type="submit">기록으로 저장</button>
+      <button class="btn" type="submit">${editing ? '고친 내용 저장' : '기록으로 저장'}</button>
     </form>
   </div>`;
 };
@@ -447,8 +482,8 @@ views.records = () => {
     const head = m !== cur ? `<div class="month">${m}</div>` : '';
     cur = m;
     return `${head}<a class="rec" href="#/item/${it.id}">
-      ${it.record.photos.length ? `<img class="cover" data-photo="${it.record.photos[0]}" alt="${esc(it.title)} 대표 사진">` : ''}
-      <div class="col" style="gap:2px"><div class="between"><div class="h2" style="overflow-wrap:anywhere">${esc(it.title)}</div><div class="sub" style="flex:none">${mdText(it.record.date)}</div></div>
+      ${it.record.photos.length ? `<img class="cover" data-photo="${coverOf(it.record)}" alt="${esc(it.title)} 대표 사진">` : ''}
+      <div class="col" style="gap:2px"><div class="between"><div class="h2" style="overflow-wrap:anywhere">${esc(it.title)}</div><div class="sub" style="flex:none">${mdText(it.record.date)}${tripText(it.record) ? ' · ' + tripText(it.record) : ''}</div></div>
       ${it.record.line ? `<div class="body" style="overflow-wrap:anywhere">${esc(it.record.line)}</div>` : ''}
       <div class="sub">${esc(placeLabel(it))} · 사진 ${it.record.photos.length}장 · 댓글 ${it.comments.length}</div></div>
     </a>`;
@@ -477,7 +512,7 @@ views.map = () => {
       const recs = by[n];
       const cover = recs && recs.find((r) => r.record.photos.length);
       return `<button class="tile${n === sel ? ' sel' : ''}${recs ? ' done' : ''}" data-act="map-sel" data-arg="${n}" aria-pressed="${n === sel}" aria-label="${n}${recs ? `, 기록 ${recs.length}개` : ', 기록 없음'}">
-        ${cover ? `<img data-photo="${cover.record.photos[0]}" alt=""><span class="nm">${n}</span>` : n}</button>`;
+        ${cover ? `<img data-photo="${coverOf(cover.record)}" alt=""><span class="nm">${n}</span>` : n}</button>`;
     }).join('');
     const recs = by[sel] || [];
     const want = bucketItems().filter((i) => i.region === sel).length;
@@ -485,7 +520,7 @@ views.map = () => {
       <div class="sub">17곳 중 <span class="strong">${Object.keys(by).length}곳</span>을 채웠어요</div>
       <div class="card col" style="gap:6px">
         <div class="h2">${sel}</div>
-        ${recs.length ? recs.map((r) => `<a class="listlink" href="#/item/${r.id}"><div class="col grow" style="gap:0"><div style="font-weight:600;overflow-wrap:anywhere">${esc(r.title)}</div><div class="sub">${fullDate(r.record.date)}</div></div>${I.svg(I.next, 18)}</a>`).join('')
+        ${recs.length ? recs.map((r) => `<a class="listlink" href="#/item/${r.id}"><div class="col grow" style="gap:0"><div style="font-weight:600;overflow-wrap:anywhere">${esc(r.title)}</div><div class="sub">${esc(r.area || '')}${r.area ? ' · ' : ''}${tripDates(r.record)}</div></div>${I.svg(I.next, 18)}</a>`).join('')
           : '<div class="body">아직 기록이 없어요. 다녀오면 대표 사진으로 채워져요.</div>'}
         ${want ? `<div class="sub">가고 싶은 곳 ${want}곳이 버킷리스트에 담겨 있어요</div>` : ''}
       </div>`;
@@ -667,21 +702,25 @@ const submit = {
   async write(_, form) {
     const f = ui.form;
     if (ui.busy) return '사진을 올리는 중이에요. 잠시만 기다려 주세요.';
-    let it = form.dataset.id ? findItem(form.dataset.id) : null;
-    if (!it) {
-      if (!f.title.trim()) return '어디 다녀왔는지 적어 주세요.';
-      const place = readPlace(f);
-      if (place.error) return place.error;
-      it = newItem(f, place);
-      lastRegion.set(f.region);
-    }
+    if (!f.title.trim()) return '어디 다녀왔는지 적어 주세요.';
+    const place = readPlace(f);
+    if (place.error) return place.error;
     if (!f.date) return '다녀온 날을 골라 주세요.';
     if (f.date > ymd(today())) return '다녀온 날이 오늘보다 뒤예요.';
     if (!f.photos.length && !f.line.trim()) return '사진이나 한 줄 중 하나는 남겨 주세요.';
-    const before = { status: it.status, record: it.record };
-    it.status = 'done';
-    it.record = { date: f.date, line: f.line.trim(), photos: f.photos.slice(), by: me() };
+    let it = form.dataset.id ? findItem(form.dataset.id) : null;
+    if (!it) it = newItem(f, place);
+    const before = { title: it.title, region: it.region, area: it.area, continent: it.continent, country: it.country, kind: it.kind, status: it.status, record: it.record };
+    Object.assign(it, { title: f.title.trim(), ...place, kind: f.kind, status: 'done' });
+    it.record = {
+      date: f.date, nights: Math.max(0, Math.min(14, parseInt(f.nights, 10) || 0)), line: f.line.trim(),
+      photos: f.photos.slice(), cover: f.photos.includes(f.cover) ? f.cover : f.photos[0] || '',
+      by: (before.record && before.record.by) || me(),
+    };
     try { await store.saveItem(it); } catch (e) { Object.assign(it, before); throw e; }
+    lastRegion.set(f.region);
+    const gone = (f.orig || []).filter((p) => !f.photos.includes(p));
+    if (gone.length) photos.remove(gone).catch(() => {});
     if (it.region !== '해외') ui.mapSel = it.region;
     ui.form = {};
     toast('기록으로 저장했어요');
@@ -758,10 +797,12 @@ const act = {
     }
     render();
   },
+  'set-cover': (id) => { ui.form.cover = id; render(); },
   'rm-photo': async (id) => {
     ui.form.photos = ui.form.photos.filter((p) => p !== id);
     render();
-    await photos.remove([id]);
+    // 이미 저장된 기록의 사진은 "고친 내용 저장"을 눌러야 진짜로 지운다.
+    if (!(ui.form.orig || []).includes(id)) await photos.remove([id]);
   },
   delete: async (id) => {
     const it = findItem(id);
@@ -814,6 +855,13 @@ document.addEventListener('click', (e) => {
 document.addEventListener('input', (e) => {
   const el = e.target;
   if (el.name && el.type !== 'file' && el.type !== 'password') ui.form[el.name] = el.value;
+  if (el.name === 'area' && ui.form.region !== '해외' && el.form) {
+    const g = guessSido(el.value);
+    const sel = el.form.querySelector('select[name=region]');
+    if (g && sel) { ui.form.region = g; sel.value = g; }
+    const hint = el.form.querySelector('[data-city-hint]');
+    if (hint) hint.textContent = cityHint(el.value, ui.form.region);
+  }
 });
 document.addEventListener('change', async (e) => {
   const el = e.target;
