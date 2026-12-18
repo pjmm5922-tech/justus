@@ -13,7 +13,30 @@ let members = [];
 const items = [];
 const msgs = []; // 둘만의 대화. 같은 표에 'msg-'로 시작하는 번호로 넣어 같은 잠금 규칙을 쓴다.
 
+// 지난번에 받은 내용을 폰에 적어 두었다가, 다음에 열 때 바로 보여 준다. (로그아웃하면 지운다)
+const SNAP = 'uri.snap';
+let snapTimer;
+function saveSnap() {
+  clearTimeout(snapTimer);
+  snapTimer = setTimeout(() => {
+    if (!user || !space) return;
+    try { localStorage.setItem(SNAP, JSON.stringify({ uid: user.id, space, members, items, msgs: msgs.filter((m) => !m.pending).slice(-100) })); }
+    catch { localStorage.removeItem(SNAP); } // 저장 공간이 모자라면 그냥 건너뛴다
+  }, 300);
+}
+function readSnap() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SNAP) || 'null');
+    if (!s || s.uid !== user.id || !s.space || !Array.isArray(s.members) || !s.members.length) return false;
+    space = s.space; members = s.members;
+    items.splice(0, items.length, ...(s.items || []));
+    msgs.splice(0, msgs.length, ...(s.msgs || []));
+    return true;
+  } catch { return false; }
+}
+
 export const store = {
+  hydrated: false, // 지난 내용으로 먼저 그렸으면 true. 이때는 앱이 곧바로 새 내용을 다시 받는다.
   get user() { return user; },
   get state() {
     const settings = space ? {
@@ -32,16 +55,25 @@ export const store = {
   async init() {
     const { data } = await sb.auth.getSession();
     user = data.session ? data.session.user : null;
-    if (user) await this.load();
+    if (!user) return;
+    this.hydrated = readSnap();
+    if (!this.hydrated) await this.load();
   },
   async load() {
     members = ok(await sb.from('members').select('space_id,user_id,name,joined_at').order('joined_at'));
     if (!members.length) { space = null; items.length = 0; msgs.length = 0; return; }
-    space = ok(await sb.from('spaces').select('id,code,data').single());
+    // 세 가지를 한꺼번에 받는다.
+    const [sp, rows] = await Promise.all([
+      sb.from('spaces').select('id,code,data').single().then(ok),
+      sb.from('items').select('data').not('id', 'like', 'msg-%').then(ok),
+      space ? this.pullMsgs() : null,
+    ]);
+    const first = !space;
+    space = sp;
     if (!Array.isArray(space.data.tastes)) space.data.tastes = [];
-    const rows = ok(await sb.from('items').select('data').not('id', 'like', 'msg-%'));
     items.splice(0, items.length, ...rows.map((r) => r.data));
-    await this.pullMsgs();
+    if (first) await this.pullMsgs();
+    saveSnap();
   },
   // 최근 대화 300개를 다시 받아 온다. 달라진 게 있으면 true.
   async pullMsgs() {
@@ -51,6 +83,7 @@ export const store = {
     const pending = msgs.filter((m) => m.pending && !next.some((n) => n.id === m.id));
     const changed = next.length + pending.length !== msgs.length || next.some((n, i) => !msgs[i] || msgs[i].id !== n.id);
     msgs.splice(0, msgs.length, ...next, ...pending);
+    if (changed) saveSnap();
     return changed;
   },
   async sendMsg(text) {
@@ -88,6 +121,9 @@ export const store = {
   },
   async signOut() {
     await sb.auth.signOut();
+    clearTimeout(snapTimer);
+    localStorage.removeItem(SNAP);
+    this.hydrated = false;
     user = null; space = null; members = []; items.length = 0; msgs.length = 0;
     photos.forget();
   },
@@ -107,16 +143,19 @@ export const store = {
       const i = items.findIndex((x) => x.id === it.id);
       if (i >= 0) items[i] = it; else items.push(it);
     }
+    saveSnap();
   },
   async removeItem(id) {
     ok(await sb.from('items').delete().eq('id', id));
     const i = items.findIndex((x) => x.id === id);
     if (i >= 0) items.splice(i, 1);
+    saveSnap();
   },
   async saveSpace(patch = {}) {
     const next = { ...space.data, ...patch };
     ok(await sb.from('spaces').update({ data: next }).eq('id', space.id));
     space.data = next;
+    saveSnap();
   },
   async saveMyName(name) {
     ok(await sb.from('members').update({ name }).eq('user_id', user.id));
@@ -140,6 +179,7 @@ export const store = {
 
 // 사진은 비공개 보관함의 "우리 공간 번호" 폴더에 둔다.
 const urls = new Map();
+const PHOTO_BOX = 'uri-photos-v1';
 const path = (id) => `${space.id}/${id}.jpg`;
 
 export const photos = {
@@ -148,11 +188,18 @@ export const photos = {
     const id = store.id();
     ok(await sb.storage.from('photos').upload(path(id), blob, { contentType: 'image/jpeg' }));
     urls.set(id, URL.createObjectURL(blob));
+    try { (await caches.open(PHOTO_BOX)).put('/_photo/' + id, new Response(blob, { headers: { 'Content-Type': 'image/jpeg' } })); } catch { /* 없어도 된다 */ }
     return id;
   },
+  // 한 번 받은 사진은 폰에 넣어 두고 다시 받지 않는다. (로그아웃하면 비운다)
   async getBlob(id) {
+    const key = '/_photo/' + id;
+    let box = null;
+    try { box = await caches.open(PHOTO_BOX); const hit = await box.match(key); if (hit) return await hit.blob(); } catch { /* 보관함을 못 쓰는 환경이면 그냥 받는다 */ }
     const { data, error } = await sb.storage.from('photos').download(path(id));
-    return error ? null : data;
+    if (error) return null;
+    if (box) box.put(key, new Response(data, { headers: { 'Content-Type': 'image/jpeg' } })).catch(() => {});
+    return data;
   },
   async url(id) {
     if (urls.has(id)) return urls.get(id);
@@ -165,10 +212,11 @@ export const photos = {
   async remove(ids) {
     if (!ids.length) return;
     ok(await sb.storage.from('photos').remove(ids.map(path)));
+    try { const box = await caches.open(PHOTO_BOX); ids.forEach((id) => box.delete('/_photo/' + id)); } catch { /* 없어도 된다 */ }
     ids.forEach((id) => { if (urls.has(id)) { URL.revokeObjectURL(urls.get(id)); urls.delete(id); } });
   },
   cached(id) { return urls.get(id) || ''; },
-  forget() { urls.forEach((u) => URL.revokeObjectURL(u)); urls.clear(); },
+  forget() { urls.forEach((u) => URL.revokeObjectURL(u)); urls.clear(); try { caches.delete(PHOTO_BOX); } catch { /* 없어도 된다 */ } },
 };
 
 // 폰 사진은 너무 크므로 긴 변 1280px로 줄여서 보관한다.

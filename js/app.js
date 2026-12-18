@@ -1,7 +1,7 @@
-import { store, photos } from './store.js?v=28';
-import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=28';
-import { MAP_VIEW, MAP_UNITS } from './korea.js?v=28';
-import { WORLD_VIEW, WORLD } from './world.js?v=28';
+import { store, photos } from './store.js?v=29';
+import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=29';
+import { MAP_VIEW, MAP_UNITS } from './korea.js?v=29';
+import { WORLD_VIEW, WORLD } from './world.js?v=29';
 
 const $app = document.getElementById('app');
 const S = () => store.state;
@@ -1657,6 +1657,11 @@ document.addEventListener('visibilitychange', () => {
 })();
 
 render();
-Promise.all([store.init(), bio.check(), push.check()])
+Promise.all([store.init(), bio.check()])
   .then(() => '', (e) => friendly(e))
-  .then((msg) => { ui.boot = false; lastKey = ''; onRoute(); if (msg) { ui.err = msg; render(); } });
+  .then((msg) => {
+    ui.boot = false; lastKey = ''; onRoute();
+    if (msg) { ui.err = msg; render(); }
+    if (store.hydrated) { lastSync = 0; sync(); } // 지난 내용으로 먼저 보여 줬으니 곧바로 새 내용을 받아 온다
+    push.check().then(() => { if (route().name === 'settings') render(); }); // 알림 확인은 화면을 기다리게 하지 않는다
+  });
