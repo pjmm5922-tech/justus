@@ -123,6 +123,12 @@ export const store = {
     const m = members.find((x) => x.user_id === user.id);
     if (m) m.name = name;
   },
+  // 보관소의 알림 기능(notify)을 부른다. 기능이 아직 안 올라가 있으면 오류가 난다.
+  async fn(action, payload = {}) {
+    const { data, error } = await sb.functions.invoke('notify', { body: { action, ...payload } });
+    if (error) throw error;
+    return data;
+  },
   async wipe() {
     const ids = items.flatMap((i) => (i.record ? i.record.photos : []));
     if (ids.length) await photos.remove(ids);

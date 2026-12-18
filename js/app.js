@@ -1,5 +1,5 @@
-import { store, photos } from './store.js?v=22';
-import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=22';
+import { store, photos } from './store.js?v=23';
+import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=23';
 import { MAP_VIEW, MAP_UNITS } from './korea.js';
 
 const $app = document.getElementById('app');
@@ -193,6 +193,50 @@ const bio = {
     this.open = true;
   },
 };
+
+/* ---------- 알림 (앱을 닫아도 울리는 알림) ---------- */
+const push = {
+  can: 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window,
+  on: false,
+  get denied() { return this.can && Notification.permission === 'denied'; },
+  async check() {
+    if (!this.can || Notification.permission !== 'granted') return;
+    try {
+      const reg = await navigator.serviceWorker.register('sw.js');
+      this.on = !!(await reg.pushManager.getSubscription());
+    } catch { this.on = false; }
+  },
+  async enable() {
+    if ((await Notification.requestPermission()) !== 'granted') throw new Error('URI_PUSH_DENIED');
+    await navigator.serviceWorker.register('sw.js');
+    const reg = await navigator.serviceWorker.ready;
+    const { publicKey } = await store.fn('key');
+    const pad4 = '='.repeat((4 - (publicKey.length % 4)) % 4);
+    const raw = atob((publicKey + pad4).replace(/-/g, '+').replace(/_/g, '/'));
+    const old = await reg.pushManager.getSubscription();
+    if (old) await old.unsubscribe();
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)) });
+    await store.fn('subscribe', { sub: sub.toJSON() });
+    this.on = true;
+  },
+  async disable() {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = reg && (await reg.pushManager.getSubscription());
+    if (sub) { await store.fn('unsubscribe', { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
+    this.on = false;
+  },
+};
+// 상대방 폰에 알림을 보낸다. 실패해도 저장에는 영향이 없게 조용히 넘긴다.
+function ping(kind, text) {
+  if (!S().settings || S().settings.alone) return;
+  store.fn('send', { kind, text: String(text).slice(0, 120) }).catch(() => {});
+}
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    const p = e.data && typeof e.data.go === 'string' ? e.data.go.replace(/[^a-z0-9/_-]/gi, '') : '';
+    if (p) go(p);
+  });
+}
 
 const MAX_PHOTOS = 50;
 const views = {};
@@ -1066,6 +1110,14 @@ views.settings = () => {
         : bio.can ? '<button class="btn sm" data-act="bio-on" style="align-self:flex-start">잠금 켜기</button>'
         : '<div class="sub">이 기기나 브라우저에서는 쓸 수 없어요. 폰에 Face ID·지문이 등록되어 있는지 확인해 주세요.</div>'}
     </div>
+    <div class="card col" style="gap:8px">
+      <div class="h2">알림</div>
+      <div class="body">${push.on ? '켜져 있어요. 애인이 메시지를 보내거나 일정·기록을 남기면 이 폰에 알림이 와요.' : '켜 두면 앱을 닫아도 새 메시지와 일정·기록 소식이 알림으로 와요. 폰마다 따로 켜요.'}</div>
+      ${push.on ? '<button class="btn sm light" data-act="push-off" style="align-self:flex-start">알림 끄기</button>'
+        : push.denied ? '<div class="sub">이 폰에서 알림이 막혀 있어요. 폰 설정에서 이 앱(또는 브라우저)의 알림을 허용한 뒤 다시 눌러 주세요.</div>'
+        : push.can ? '<button class="btn sm" data-act="push-on" style="align-self:flex-start">알림 켜기</button>'
+        : '<div class="sub">이 화면에서는 알림을 켤 수 없어요. 아이폰은 공유 → "홈 화면에 추가"로 설치한 앱에서 켜 주세요.</div>'}
+    </div>
     <form data-form="settings" class="col" style="gap:14px" novalidate>
       <label class="field"><span>내 이름</span><input class="input" name="name" value="${esc(f.name)}" maxlength="10" autocomplete="off"></label>
       <label class="field"><span>사귀기 시작한 날</span><input class="input" type="date" name="start" value="${esc(f.start)}" max="${ymd(today())}"></label>
@@ -1155,6 +1207,7 @@ const submit = {
     await store.saveItem(newItem(f, place, { url, note: f.note.trim() }));
     lastRegion.set(f.region);
     ui.bucket = { region: '전체', kind: '전체' };
+    ping('bucket', `버킷리스트에 담았어요: ${f.title.trim()}`);
     toast('버킷리스트에 담았어요');
     go('bucket');
   },
@@ -1168,7 +1221,10 @@ const submit = {
       const before = { ...old };
       Object.assign(old, patch);
       try { await store.saveItem(old); } catch (e) { Object.assign(old, before); throw e; }
-    } else await store.saveItem({ id: 'cal-' + store.id(), type: 'event', ...patch, by: me(), createdAt: Date.now() });
+    } else {
+      await store.saveItem({ id: 'cal-' + store.id(), type: 'event', ...patch, by: me(), createdAt: Date.now() });
+      ping('event', `일정을 추가했어요: ${dText(patch.date)} ${patch.title}`);
+    }
     ui.calDay = f.date;
     ui.calMonth = f.date.slice(0, 7);
     toast('일정을 저장했어요');
@@ -1185,7 +1241,10 @@ const submit = {
       const before = { ...old };
       Object.assign(old, patch);
       try { await store.saveItem(old); } catch (e) { Object.assign(old, before); throw e; }
-    } else await store.saveItem({ id: 'memo-' + store.id(), type: 'memo', ...patch, by: me() });
+    } else {
+      await store.saveItem({ id: 'memo-' + store.id(), type: 'memo', ...patch, by: me() });
+      ping('memo', `메모를 썼어요: ${title}`);
+    }
     toast('메모를 저장했어요');
     go('memos');
   },
@@ -1199,6 +1258,7 @@ const submit = {
     drawChat(true);
     input.focus();
     try { await p; } catch (e) { input.value = text; drawChat(); throw e; }
+    ping('chat', text);
     drawChat();
   },
   async comment() {
@@ -1238,6 +1298,7 @@ const submit = {
     const gone = (f.orig || []).filter((p) => !f.photos.includes(p));
     if (gone.length) photos.remove(gone).catch(() => {});
     if (it.region !== '해외') { ui.mapSel = unitKey(it); ui.mapScope = '국내'; }
+    ping('record', `데이트 기록을 남겼어요: ${it.title}`);
     ui.form = {};
     toast('기록으로 저장했어요');
     go('records');
@@ -1295,12 +1356,21 @@ const act = {
     catch { toast('켜지 못했어요. 다시 시도해 주세요'); }
     render();
   },
+  'push-on': async () => {
+    try { await push.enable(); toast('알림을 켰어요'); }
+    catch (e) {
+      toast(e && e.message === 'URI_PUSH_DENIED' ? '알림 허용을 눌러야 켤 수 있어요' : '알림을 켜지 못했어요. 보관소에 알림 기능이 올라가 있는지 확인해 주세요');
+    }
+    render();
+  },
+  'push-off': async () => { try { await push.disable(); toast('알림을 껐어요'); } catch { toast('끄지 못했어요. 다시 시도해 주세요'); } render(); },
   'bio-off': () => { bio.disable(); toast('잠금을 껐어요'); render(); },
   'bio-unlock': async () => {
     try { await bio.unlock(); ui.err = ''; onRoute(); }
     catch { ui.err = '확인하지 못했어요. 다시 눌러 주세요.'; render(); }
   },
   'bio-fallback': async () => {
+    if (push.on) await push.disable().catch(() => {}); // 로그아웃한 폰에는 알림이 가지 않게
     await store.signOut();
     bio.disable();
     ui.form = {}; ui.err = ''; ui.authMode = 'in'; lastKey = '';
@@ -1372,6 +1442,7 @@ const act = {
   },
   logout: async () => {
     if (S().settings && !(await ask({ title: '로그아웃할까요?', body: '기록은 그대로 남아 있고, 다시 로그인하면 볼 수 있어요.', ok: '로그아웃' }))) return;
+    if (push.on) await push.disable().catch(() => {}); // 로그아웃한 폰에는 알림이 가지 않게
     await store.signOut();
     bio.disable();
     ui.form = {}; ui.err = ''; ui.info = ''; ui.authMode = 'in'; lastKey = '';
@@ -1507,6 +1578,6 @@ document.addEventListener('visibilitychange', () => {
 })();
 
 render();
-Promise.all([store.init(), bio.check()])
+Promise.all([store.init(), bio.check(), push.check()])
   .then(() => '', (e) => friendly(e))
   .then((msg) => { ui.boot = false; lastKey = ''; onRoute(); if (msg) { ui.err = msg; render(); } });
