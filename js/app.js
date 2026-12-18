@@ -1,5 +1,5 @@
-import { store, photos } from './store.js';
-import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js';
+import { store, photos } from './store.js?v=21';
+import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=21';
 import { MAP_VIEW, MAP_UNITS } from './korea.js';
 
 const $app = document.getElementById('app');
@@ -124,6 +124,8 @@ const I = {
   svg: (p, size = 22, sw = 2) => `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`,
   home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
   bucket: '<path d="M6 4h12v16l-6-4-6 4z"/>',
+  chat: '<path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 3.5V17A2.5 2.5 0 0 1 4 14.5z"/>',
+  send: '<path d="M5 12h13"/><path d="M12 5l7 7-7 7"/>',
   camera: '<rect x="3" y="7" width="18" height="13" rx="2"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8 7l1.5-3h5L16 7"/>',
   map: '<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/>',
   bag: '<rect x="4" y="8" width="16" height="12" rx="2"/><path d="M9 8V5h6v3"/>',
@@ -191,12 +193,12 @@ const bio = {
 
 const MAX_PHOTOS = 50;
 const views = {};
-const NAV = [['home', '홈', I.home], ['bucket', '버킷', I.bucket], ['records', '기록', I.camera], ['map', '지도', I.map]];
-const nav = (cur) => `<nav class="nav" aria-label="주 메뉴">${NAV.map(([k, label, ic]) => `<a href="#/${k}" class="${k === cur ? 'on' : ''}"${k === cur ? ' aria-current="page"' : ''}>${k === cur ? '<span class="pillbg"></span>' : ''}${I.svg(ic, 22, k === cur ? 2.1 : 1.8)}<span>${label}</span></a>`).join('')}</nav>`;
+const NAV = [['home', '홈', I.home], ['bucket', '버킷', I.bucket], ['records', '기록', I.camera], ['map', '지도', I.map], ['chat', '대화', I.chat]];
+const nav = (cur) => `<nav class="nav" aria-label="주 메뉴">${NAV.map(([k, label, ic]) => `<a href="#/${k}" class="${k === cur ? 'on' : ''}"${k === cur ? ' aria-current="page"' : ''}>${k === cur ? '<span class="pillbg"></span>' : ''}${I.svg(ic, 22, k === cur ? 2.1 : 1.8)}<span>${label}</span>${k === 'chat' && k !== cur && unread() ? '<span class="dot" aria-label="새 메시지"></span>' : ''}</a>`).join('')}</nav>`;
 const backBar = (title, backTo, right = '') => `<div class="row"><a class="iconbtn" href="#/${backTo}" aria-label="뒤로">${I.svg(I.back)}</a><div class="h2 grow">${esc(title)}</div>${right}</div>`;
 
 /* ---------- 화면 그리기와 전환 ---------- */
-const DEPTH = { home: 0, bucket: 0, records: 0, map: 0, travel: 0, settings: 1, add: 1, item: 1, write: 2 };
+const DEPTH = { chat: 0, home: 0, bucket: 0, records: 0, map: 0, travel: 0, settings: 1, add: 1, item: 1, write: 2 };
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const buzz = (ms = 8) => { try { if (navigator.vibrate) navigator.vibrate(ms); } catch { /* 지원 안 함 */ } };
 const scrollMemo = {};
@@ -225,7 +227,7 @@ function onRoute() {
     render();
     entering = '';
     const sc2 = $app.querySelector('.scroll');
-    if (sc2) sc2.scrollTop = dir === 'forward' ? 0 : scrollMemo[key] || 0;
+    if (sc2) sc2.scrollTop = r.name === 'chat' ? sc2.scrollHeight : dir === 'forward' ? 0 : scrollMemo[key] || 0;
   };
   if (document.startViewTransition && !calm() && !ui.boot) {
     document.documentElement.dataset.dir = dir;
@@ -242,12 +244,14 @@ function render() {
   else html = (views[r.name] || views.home)(r.arg);
   const sc = $app.querySelector('.scroll');
   const keep = sc && $app.dataset.view === r.name ? sc.scrollTop : 0;
+  const stick = sc && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 80;
   const mw = $app.querySelector('.mapwrap');
   const keepMap = mw && $app.dataset.view === r.name ? [mw.scrollLeft, mw.scrollTop] : null;
   $app.innerHTML = `<div class="screen${entering ? ' enter-' + entering : ''}">${html}</div>`;
   $app.dataset.view = r.name;
   const sc2 = $app.querySelector('.scroll');
   if (sc2) sc2.scrollTop = keep;
+  if (sc2 && r.name === 'chat' && store.user && S().settings) { if (stick) sc2.scrollTop = sc2.scrollHeight; markSeen(); }
   const mw2 = $app.querySelector('.mapwrap');
   if (mw2 && ui.mapFocus) {
     const u = UNIT[ui.mapSel];
@@ -556,6 +560,81 @@ views.bucket = () => {
 };
 
 /* ---------- 지역 입력(담기·기록 공통) ---------- */
+/* ---------- 둘만의 대화 ---------- */
+const seenAt = () => Number(localStorage.getItem('uri.chatSeen') || 0);
+const unread = () => { const t = seenAt(); return S().msgs.filter((m) => m.by !== me() && m.at > t).length; };
+function markSeen() {
+  const last = S().msgs[S().msgs.length - 1];
+  if (last && last.at > seenAt()) localStorage.setItem('uri.chatSeen', String(last.at));
+}
+const hm = (t) => { const d = new Date(t); const h = d.getHours(); return `${h < 12 ? '오전' : '오후'} ${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const dayText = (t) => { const d = new Date(t); return `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 ${'일월화수목금토'[d.getDay()]}요일`; };
+function chatHtml() {
+  const list = S().msgs;
+  if (!list.length) return '<div class="empty"><img src="img/cafe.png" alt=""><div class="h2">아직 대화가 없어요</div><div class="body">둘만 보는 방이에요. 첫 메시지를 보내 보세요.</div></div>';
+  let day = '';
+  return list.map((m, i) => {
+    const mine = m.by === me();
+    const d = dayText(m.at);
+    const head = d !== day ? `<div class="day">${d}</div>` : '';
+    day = d;
+    const next = list[i + 1];
+    const lastOfMinute = !next || next.by !== m.by || hm(next.at) !== hm(m.at) || dayText(next.at) !== d;
+    const urls = m.text.match(/https?:\/\/[^\s]+/g) || [];
+    const body = esc(m.text).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
+    return `${head}<div class="msg${mine ? ' me' : ''}${m.pending ? ' pending' : ''}">
+      ${mine && lastOfMinute ? `<time>${hm(m.at)}</time>` : ''}
+      <div class="mb"><span class="sr">${esc(nameOf(m.by))}: </span><div class="b">${body}</div>${urls.length ? `<button class="pill" data-act="chat-save" data-arg="${esc(urls[0])}">${I.svg(I.plus, 14, 2.2)}버킷에 담기</button>` : ''}</div>
+      ${!mine && lastOfMinute ? `<time>${hm(m.at)}</time>` : ''}
+    </div>`;
+  }).join('');
+}
+// 글자를 치는 중에도 대화만 새로 그린다.
+function drawChat(forceBottom) {
+  const box = document.getElementById('chatlist');
+  const sc = $app.querySelector('.scroll');
+  if (!box || !sc) return;
+  const stick = forceBottom || sc.scrollHeight - sc.scrollTop - sc.clientHeight < 80;
+  box.innerHTML = chatHtml();
+  if (stick) sc.scrollTop = sc.scrollHeight;
+  markSeen();
+}
+function paintDot() {
+  const a = $app.querySelector('.nav a[href="#/chat"]');
+  if (!a || a.classList.contains('on')) return;
+  const has = a.querySelector('.dot');
+  if (unread() && !has) a.insertAdjacentHTML('beforeend', '<span class="dot" aria-label="새 메시지"></span>');
+  if (!unread() && has) has.remove();
+}
+views.chat = () => `<div class="scroll chat">
+    <div class="between" style="align-items:flex-end">
+      <div class="col" style="gap:2px"><div class="brand">우리의기록</div><h1 class="h1">대화</h1></div>
+      <span class="pill">${I.svg(I.lock, 16)}둘만 보는 방</span>
+    </div>
+    <div id="chatlist" role="log" aria-label="대화 내용">${chatHtml()}</div>
+  </div>
+  <form data-form="chat" class="chatbar" novalidate>
+    <input class="input grow" name="text" maxlength="1000" placeholder="메시지 보내기" autocomplete="off" enterkeyhint="send" aria-label="메시지">
+    <button class="iconbtn send" type="submit" aria-label="보내기">${I.svg(I.send, 20, 2.2)}</button>
+  </form>${nav('chat')}`;
+let chatBusy = false;
+setInterval(async () => {
+  if (chatBusy || document.hidden || !store.user || !S().settings || ui.boot || bio.locked()) return;
+  const onChat = route().name === 'chat';
+  if (!onChat && Date.now() - lastChatPull < 30000) return;
+  chatBusy = true;
+  lastChatPull = Date.now();
+  try {
+    const before = unread();
+    if (await store.pullMsgs()) {
+      if (onChat) drawChat();
+      else { paintDot(); if (unread() > before) { const m = S().msgs[S().msgs.length - 1]; toast(`${nameOf(m.by)}: ${m.text.slice(0, 30)}`); } }
+    }
+  } catch { /* 다음 차례에 다시 받는다 */ }
+  chatBusy = false;
+}, 3000);
+let lastChatPull = 0;
+
 /* ---------- 본문·댓글에서 가게 이름과 지역 찾기 ---------- */
 const KIND_WORDS = [
   ['캠핑장', /캠핑|글램핑|차박|카라반/], ['카페', /카페|커피|디저트|베이커리|빵집|브런치/], ['숙소', /숙소|호텔|펜션|스테이|리조트|에어비앤비|한옥스테이/],
@@ -764,11 +843,14 @@ views.records = () => {
     const m = `${d.getFullYear()}년 ${d.getMonth() + 1}월`;
     const head = m !== cur ? `<div class="month">${m}</div>` : '';
     cur = m;
-    return `${head}<a class="rec" href="#/item/${it.id}">
-      ${it.record.photos.length ? `<img class="cover" data-photo="${coverOf(it.record)}" alt="${esc(it.title)} 대표 사진">` : ''}
-      <div class="col" style="gap:2px"><div class="between"><div class="h2" style="overflow-wrap:anywhere">${esc(it.title)}</div><div class="sub" style="flex:none">${mdText(it.record.date)}${tripText(it.record) ? ' · ' + tripText(it.record) : ''}</div></div>
-      ${it.record.line ? `<div class="body" style="overflow-wrap:anywhere">${esc(it.record.line)}</div>` : ''}
-      <div class="sub">${esc(placeLabel(it))} · 사진 ${it.record.photos.length}장 · 댓글 ${it.comments.length}</div></div>
+    return `${head}<a class="rec slim" href="#/item/${it.id}">
+      ${it.record.photos.length ? `<span class="mini"><img data-photo="${coverOf(it.record)}" alt=""></span>` : `<span class="mini none" aria-hidden="true">${I.svg(I.camera, 20)}</span>`}
+      <span class="col grow" style="gap:2px;min-width:0">
+        <span class="t">${esc(it.title)}</span>
+        <span class="sub one">${mdText(it.record.date)}${tripText(it.record) ? ' · ' + tripText(it.record) : ''} · ${esc(placeLabel(it))}</span>
+        ${it.record.line ? `<span class="sub one">${esc(it.record.line)}</span>` : ''}
+      </span>
+      <span class="sub" style="flex:none">${it.record.photos.length ? `사진 ${it.record.photos.length}` : ''}</span>
     </a>`;
   }).join('');
   return `<div class="scroll">
@@ -965,6 +1047,18 @@ const submit = {
     toast('버킷리스트에 담았어요');
     go('bucket');
   },
+  async chat(data, form) {
+    const text = (data.text || '').trim();
+    if (!text) return;
+    const input = form.querySelector('input[name=text]');
+    input.value = '';
+    ui.form.text = '';
+    const p = store.sendMsg(text.slice(0, 1000));
+    drawChat(true);
+    input.focus();
+    try { await p; } catch (e) { input.value = text; drawChat(); throw e; }
+    drawChat();
+  },
   async comment() {
     const id = route().arg;
     const text = (ui.form.comment || '').trim();
@@ -1026,6 +1120,7 @@ const act = {
   'set-kind': (v) => { ui.form.kind = v; render(); },
   'map-scope': (v) => { ui.mapScope = v; render(); },
   'map-sel': (v) => { ui.mapSel = v; render(); },
+  'chat-save': (url) => { sessionStorage.setItem('uri.share', url); go('add'); },
   'view-photo': (i) => {
     const it = findItem(route().arg);
     if (!it || !it.record) return;
@@ -1231,6 +1326,7 @@ async function sync() {
   try { await store.load(); } catch { return; }
   const el = document.activeElement;
   const typing = el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
+  if (route().name === 'chat') { drawChat(); return; }
   if (!typing && !['add', 'write', 'settings'].includes(route().name)) render();
 }
 window.addEventListener('hashchange', sync);

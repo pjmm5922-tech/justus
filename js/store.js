@@ -11,6 +11,7 @@ let user = null;
 let space = null;
 let members = [];
 const items = [];
+const msgs = []; // 둘만의 대화. 같은 표에 'msg-'로 시작하는 번호로 넣어 같은 잠금 규칙을 쓴다.
 
 export const store = {
   get user() { return user; },
@@ -24,7 +25,7 @@ export const store = {
       code: space.code,
       alone: members.length < 2,
     } : null;
-    return { settings, items, tastes: space ? space.data.tastes : [] };
+    return { settings, items, msgs, tastes: space ? space.data.tastes : [] };
   },
   id() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); },
 
@@ -35,11 +36,35 @@ export const store = {
   },
   async load() {
     members = ok(await sb.from('members').select('space_id,user_id,name,joined_at').order('joined_at'));
-    if (!members.length) { space = null; items.length = 0; return; }
+    if (!members.length) { space = null; items.length = 0; msgs.length = 0; return; }
     space = ok(await sb.from('spaces').select('id,code,data').single());
     if (!Array.isArray(space.data.tastes)) space.data.tastes = [];
-    const rows = ok(await sb.from('items').select('data'));
+    const rows = ok(await sb.from('items').select('data').not('id', 'like', 'msg-%'));
     items.splice(0, items.length, ...rows.map((r) => r.data));
+    await this.pullMsgs();
+  },
+  // 최근 대화 300개를 다시 받아 온다. 달라진 게 있으면 true.
+  async pullMsgs() {
+    if (!space) return false;
+    const rows = ok(await sb.from('items').select('data').like('id', 'msg-%').order('updated_at', { ascending: false }).limit(300));
+    const next = rows.map((r) => r.data).sort((a, b) => a.at - b.at);
+    const pending = msgs.filter((m) => m.pending && !next.some((n) => n.id === m.id));
+    const changed = next.length + pending.length !== msgs.length || next.some((n, i) => !msgs[i] || msgs[i].id !== n.id);
+    msgs.splice(0, msgs.length, ...next, ...pending);
+    return changed;
+  },
+  async sendMsg(text) {
+    const m = { id: 'msg-' + this.id(), by: user.id, text, at: Date.now(), pending: true };
+    msgs.push(m);
+    try {
+      const { pending, ...data } = m;
+      ok(await sb.from('items').insert({ id: m.id, space_id: space.id, data, updated_at: new Date().toISOString() }));
+      delete m.pending;
+    } catch (e) {
+      const i = msgs.indexOf(m);
+      if (i >= 0) msgs.splice(i, 1);
+      throw e;
+    }
   },
   async refreshItem(id) {
     const row = ok(await sb.from('items').select('data').eq('id', id).maybeSingle());
@@ -63,7 +88,7 @@ export const store = {
   },
   async signOut() {
     await sb.auth.signOut();
-    user = null; space = null; members = []; items.length = 0;
+    user = null; space = null; members = []; items.length = 0; msgs.length = 0;
     photos.forget();
   },
 
@@ -101,7 +126,7 @@ export const store = {
   async wipe() {
     const ids = items.flatMap((i) => (i.record ? i.record.photos : []));
     if (ids.length) await photos.remove(ids);
-    ok(await sb.from('items').delete().eq('space_id', space.id));
+    ok(await sb.from('items').delete().eq('space_id', space.id).not('id', 'like', 'msg-%'));
     items.length = 0;
     await this.saveSpace({ tastes: [] });
   },

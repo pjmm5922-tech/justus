@@ -328,3 +328,39 @@ img[data-photo].ld { opacity: 0; }
 .infobox { padding: 14px; border-radius: 20px; background: var(--warm2); gap: 8px; }
 .infobox textarea { min-height: 76px; background: #fff; }
 .field small.linknote { color: var(--body); font-weight: 600; }
+
+/* 간단한 기록 목록 */
+.rec.slim { flex-direction: row; align-items: center; gap: 12px; padding: 10px 14px 10px 10px; border-radius: 20px; }
+.rec.slim .mini { flex: none; width: 56px; height: 56px; border-radius: 14px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: linear-gradient(100deg, #ECEFF3 30%, #F6F7F9 50%, #ECEFF3 70%); background-size: 200% 100%; color: var(--sub); }
+.rec.slim .mini:has(.ld) { animation: shimmer 1.4s linear infinite; }
+.rec.slim .mini img { width: 100%; height: 100%; object-fit: cover; }
+.rec.slim .t { font-size: 16px; font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.month { margin-top: 6px; }
+
+/* 대화 */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.screen:has(.nav) .scroll.chat { padding-bottom: calc(172px + env(safe-area-inset-bottom)); }
+#chatlist { display: flex; flex-direction: column; gap: 6px; }
+.day { align-self: center; margin: 8px 0 4px; padding: 4px 12px; border-radius: 12px; background: var(--tile); color: var(--sub); font-size: 12px; }
+.msg { display: flex; align-items: flex-end; gap: 6px; animation: rise .25s var(--ease) both; }
+.msg.me { justify-content: flex-end; }
+.msg .mb { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; max-width: 76%; }
+.msg.me .mb { align-items: flex-end; }
+.msg .b { padding: 10px 14px; border-radius: 20px 20px 20px 6px; background: #fff; color: var(--ink); box-shadow: 0 2px 8px rgba(31, 41, 51, .05); font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
+.msg.me .b { border-radius: 20px 20px 6px 20px; background: var(--primary); color: #fff; }
+.msg .b a { color: inherit; text-decoration: underline; }
+.msg.pending .b { opacity: .6; }
+.msg time { flex: none; font-size: 11px; color: var(--sub); padding-bottom: 2px; }
+.msg .pill { height: 30px; padding: 0 10px; font-size: 12px; gap: 4px; }
+.chatbar {
+  position: absolute; left: 14px; right: 14px; bottom: calc(88px + env(safe-area-inset-bottom)); z-index: 4; display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 8px;
+  border: 1px solid rgba(255, 255, 255, .7); border-radius: 28px; background: rgba(255, 255, 255, .9); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); box-shadow: 0 10px 30px rgba(31, 41, 51, .12);
+}
+.chatbar .input { height: 44px; border: 0; background: transparent; box-shadow: none !important; padding: 0 10px; }
+.chatbar .send { flex: none; background: var(--primary); color: #fff; }
+/* 글자를 칠 때는 메뉴를 숨겨 자판 위 공간을 넓힌다 */
+.screen:has(.chatbar:focus-within) .nav { display: none; }
+.screen:has(.chatbar:focus-within) .chatbar { bottom: calc(10px + env(safe-area-inset-bottom)); }
+.screen:has(.chatbar:focus-within) .scroll.chat { padding-bottom: 84px; }
+.nav .dot { position: absolute; top: 9px; left: calc(50% + 8px); z-index: 2; width: 9px; height: 9px; border-radius: 50%; background: #E5634D; border: 2px solid #fff; }
