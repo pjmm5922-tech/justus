@@ -192,7 +192,7 @@ h1, h2, p { margin: 0; }
 .mapwrap svg { display: block; height: auto; }
 .mu { fill: #FFFFFF; stroke: #8E98A3; stroke-width: 0.7px; vector-effect: non-scaling-stroke; cursor: pointer; }
 .mu.v { fill: var(--warm); }
-.mo { fill: none; stroke: var(--primary); stroke-width: 2.4px; vector-effect: non-scaling-stroke; pointer-events: none; }
+.mo { fill: none; stroke: var(--primary); stroke-width: 1.5px; stroke-linejoin: round; vector-effect: non-scaling-stroke; pointer-events: none; }
 .ml { font-size: 12px; font-weight: 600; fill: #3F4954; text-anchor: middle; dominant-baseline: middle; pointer-events: none; paint-order: stroke; stroke: #FFFFFF; stroke-width: 3px; }
 .zoom { display: flex; gap: 6px; align-items: center; }
 

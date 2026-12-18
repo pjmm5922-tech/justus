@@ -89,7 +89,20 @@ function unitKey(it) {
   if (it.region === '해외') return '';
   if (METRO.includes(it.region)) return it.region;
   if (it.sgg && UNIT[it.sgg] && UNIT[it.sgg].s === it.region) return it.sgg;
-  return guessUnit(it.region, `${it.area || ''} ${it.title}`);
+  // 고른 시·도 안에서 못 찾으면, 적어 둔 도시 이름으로 전국에서 찾는다. (예: 경북으로 골랐지만 "여수"라고 적은 기록)
+  return guessUnit(it.region, `${it.area || ''} ${it.title}`) || guessAnywhere(it.area) || guessAnywhere(it.title);
+}
+function guessAnywhere(text) {
+  const t = (text || '').replace(/\s/g, '');
+  if (t.length < 2) return '';
+  const hits = MAP_UNITS.filter((u) => t.includes(u.n)).sort((x, y) => y.n.length - x.n.length);
+  if (!hits.length) {
+    const a = Object.keys(ALIAS).find((k) => t.includes(k));
+    const viaAlias = a ? MAP_UNITS.filter((u) => u.n === ALIAS[a]) : [];
+    return viaAlias.length === 1 ? viaAlias[0].k : '';
+  }
+  const best = hits.filter((u) => u.n.length === hits[0].n.length);
+  return best.length === 1 ? best[0].k : '';
 }
 const unitHint = (f) => {
   if (METRO.includes(f.region)) return `지도에서는 ${f.region} 모양에 채워져요.`;
