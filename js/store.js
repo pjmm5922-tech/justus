@@ -136,6 +136,7 @@ export const photos = {
     ok(await sb.storage.from('photos').remove(ids.map(path)));
     ids.forEach((id) => { if (urls.has(id)) { URL.revokeObjectURL(urls.get(id)); urls.delete(id); } });
   },
+  cached(id) { return urls.get(id) || ''; },
   forget() { urls.forEach((u) => URL.revokeObjectURL(u)); urls.clear(); },
 };
 

@@ -178,21 +178,48 @@ const bio = {
 const MAX_PHOTOS = 50;
 const views = {};
 const NAV = [['home', '홈', I.home], ['bucket', '버킷', I.bucket], ['records', '기록', I.camera], ['map', '지도', I.map], ['travel', '여행', I.bag]];
-const nav = (cur) => `<nav class="nav" aria-label="주 메뉴">${NAV.map(([k, label, ic]) => `<a href="#/${k}" class="${k === cur ? 'on' : ''}"${k === cur ? ' aria-current="page"' : ''}>${I.svg(ic, 22, k === cur ? 2.1 : 1.8)}${label}</a>`).join('')}</nav>`;
+const nav = (cur) => `<nav class="nav" aria-label="주 메뉴">${NAV.map(([k, label, ic]) => `<a href="#/${k}" class="${k === cur ? 'on' : ''}"${k === cur ? ' aria-current="page"' : ''}>${k === cur ? '<span class="pillbg"></span>' : ''}${I.svg(ic, 22, k === cur ? 2.1 : 1.8)}<span>${label}</span></a>`).join('')}</nav>`;
 const backBar = (title, backTo) => `<div class="row"><a class="iconbtn" href="#/${backTo}" aria-label="뒤로">${I.svg(I.back)}</a><div class="h2">${esc(title)}</div></div>`;
 
+/* ---------- 화면 그리기와 전환 ---------- */
+const DEPTH = { home: 0, bucket: 0, records: 0, map: 0, travel: 0, settings: 1, add: 1, item: 1, write: 2 };
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const buzz = (ms = 8) => { try { if (navigator.vibrate) navigator.vibrate(ms); } catch { /* 지원 안 함 */ } };
+const scrollMemo = {};
 let lastKey = '';
+let lastName = '';
+let entering = '';
+
 function onRoute() {
   const r = route();
   ui.err = '';
   const key = r.name + '/' + r.arg;
-  if (key !== lastKey) { initForm(r); lastKey = key; }
-  render();
+  const changed = key !== lastKey;
+  if (!changed) { render(); return; }
+  const sc = $app.querySelector('.scroll');
+  if (sc && lastKey) scrollMemo[lastKey] = sc.scrollTop;
+  const from = DEPTH[lastName] ?? 0;
+  const to = DEPTH[r.name] ?? 0;
+  const dir = !lastName ? 'tab' : to > from ? 'forward' : to < from ? 'back' : 'tab';
+  initForm(r);
+  lastKey = key;
+  lastName = r.name;
+  const draw = () => {
+    entering = dir;
+    render();
+    entering = '';
+    const sc2 = $app.querySelector('.scroll');
+    if (sc2) sc2.scrollTop = dir === 'forward' ? 0 : scrollMemo[key] || 0;
+  };
+  if (document.startViewTransition && !calm() && !ui.boot) {
+    document.documentElement.dataset.dir = dir;
+    document.startViewTransition(draw);
+  } else draw();
 }
 function render() {
   const r = route();
   let html;
-  if (ui.boot) html = '<div class="scroll"><div class="center" style="align-items:center"><div class="sub" role="status">불러오는 중이에요</div></div></div>';
+  if (ui.boot) html = '<div class="scroll" role="status" aria-label="불러오는 중이에요"><div class="sk" style="height:24px;width:40%"></div><div class="sk" style="height:64px;width:80%"></div><div class="sk hero"></div><div class="sk" style="height:64px"></div><div class="sk" style="height:96px"></div></div>';
   else if (!store.user) html = views.auth();
   else if (bio.locked()) html = views.lock();
   else if (!S().settings) html = views.space();
@@ -201,7 +228,7 @@ function render() {
   const keep = sc && $app.dataset.view === r.name ? sc.scrollTop : 0;
   const mw = $app.querySelector('.mapwrap');
   const keepMap = mw && $app.dataset.view === r.name ? [mw.scrollLeft, mw.scrollTop] : null;
-  $app.innerHTML = `<div class="screen">${html}${ui.toast ? `<div class="toast" role="status">${esc(ui.toast)}</div>` : ''}</div>`;
+  $app.innerHTML = `<div class="screen${entering ? ' enter-' + entering : ''}">${html}</div>`;
   $app.dataset.view = r.name;
   const sc2 = $app.querySelector('.scroll');
   if (sc2) sc2.scrollTop = keep;
@@ -214,20 +241,120 @@ function render() {
     mw2.scrollTop = cy * k - mw2.clientHeight / 2;
     ui.mapFocus = false;
   } else if (mw2 && keepMap) { mw2.scrollLeft = keepMap[0]; mw2.scrollTop = keepMap[1]; }
-  hydratePhotos();
+  hydratePhotos($app);
+  if (entering === 'tab' && !calm()) countUp();
 }
-function hydratePhotos() {
-  $app.querySelectorAll('[data-photo]').forEach(async (img) => {
-    const u = await photos.url(img.dataset.photo);
-    if (!u) return;
-    if (img.tagName.toLowerCase() === 'image') img.setAttribute('href', u); else img.src = u;
+// 이미 받아 둔 사진은 그 자리에서 바로 넣어 깜빡임을 없애고, 처음 받는 사진은 부드럽게 띄운다.
+function hydratePhotos(root) {
+  root.querySelectorAll('[data-photo]').forEach((img) => {
+    const svgImg = img.tagName.toLowerCase() === 'image';
+    const put = (u) => { if (svgImg) img.setAttribute('href', u); else img.src = u; };
+    const ready = photos.cached(img.dataset.photo);
+    if (ready) { put(ready); return; }
+    img.classList.add('ld');
+    photos.url(img.dataset.photo).then((u) => {
+      if (!u) return;
+      if (!svgImg) img.addEventListener('load', () => img.classList.remove('ld'), { once: true });
+      put(u);
+      if (svgImg) img.classList.remove('ld');
+    });
   });
 }
+function countUp() {
+  $app.querySelectorAll('[data-count]').forEach((el) => {
+    const end = Number(el.dataset.count);
+    if (!(end > 0)) return;
+    const t0 = performance.now();
+    const step = (t) => {
+      const p = Math.min(1, (t - t0) / 700);
+      el.textContent = comma(Math.round(end * (1 - Math.pow(1 - p, 3))));
+      if (p < 1 && el.isConnected) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+}
+
+/* ---------- 알림 · 확인 창 · 사진 크게 보기 (화면을 다시 그려도 사라지지 않게 따로 띄운다) ---------- */
 let toastTimer;
 function toast(msg) {
-  ui.toast = msg;
+  let el = document.getElementById('toast');
+  if (!el) { el = document.createElement('div'); el.id = 'toast'; el.className = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+  el.textContent = msg;
+  requestAnimationFrame(() => el.classList.add('show'));
+  buzz();
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { ui.toast = ''; render(); }, 2200);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+}
+function ask({ title, body = '', ok = '확인', danger = false }) {
+  return new Promise((resolve) => {
+    const back = document.activeElement;
+    const el = document.createElement('div');
+    el.className = 'sheetwrap';
+    el.innerHTML = `<div class="sheet" role="alertdialog" aria-modal="true" aria-labelledby="sheet-t" aria-describedby="sheet-b">
+      <div class="grab" aria-hidden="true"></div>
+      <div class="h2" id="sheet-t" style="font-size:18px;line-height:26px">${esc(title)}</div>
+      <div class="body" id="sheet-b">${esc(body)}</div>
+      <button class="btn${danger ? ' dangerbtn' : ''}" data-ok>${esc(ok)}</button>
+      <button class="btn light" data-no>취소</button>
+    </div>`;
+    const close = (v) => {
+      document.removeEventListener('keydown', onKey);
+      el.classList.remove('show');
+      setTimeout(() => el.remove(), calm() ? 0 : 220);
+      if (back && back.isConnected) back.focus();
+      resolve(v);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') close(false);
+      if (e.key === 'Tab') {
+        const btns = [...el.querySelectorAll('button')];
+        const i = btns.indexOf(document.activeElement);
+        e.preventDefault();
+        btns[(i + (e.shiftKey ? btns.length - 1 : 1)) % btns.length].focus();
+      }
+    };
+    el.addEventListener('click', (e) => {
+      if (e.target === el || e.target.closest('[data-no]')) close(false);
+      else if (e.target.closest('[data-ok]')) { buzz(12); close(true); }
+    });
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(el);
+    requestAnimationFrame(() => el.classList.add('show'));
+    el.querySelector('[data-no]').focus();
+  });
+}
+function viewPhotos(ids, index) {
+  const back = document.activeElement;
+  const el = document.createElement('div');
+  el.className = 'viewer';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.setAttribute('aria-label', '사진 크게 보기');
+  el.innerHTML = `<div class="vrow">${ids.map((p, i) => `<div class="vcell"><img data-photo="${p}" alt="사진 ${i + 1}"></div>`).join('')}</div>
+    <div class="vtop"><div class="vcount" aria-live="polite">${index + 1} / ${ids.length}</div><button class="iconbtn" data-close aria-label="닫기">${I.svg(I.x, 20, 2.2)}</button></div>`;
+  const row = el.querySelector('.vrow');
+  const close = () => {
+    document.removeEventListener('keydown', onKey);
+    el.classList.remove('show');
+    setTimeout(() => el.remove(), calm() ? 0 : 200);
+    if (back && back.isConnected) back.focus();
+  };
+  const onKey = (e) => {
+    if (e.key === 'Escape') close();
+    if (e.key === 'ArrowRight') row.scrollBy({ left: row.clientWidth, behavior: 'smooth' });
+    if (e.key === 'ArrowLeft') row.scrollBy({ left: -row.clientWidth, behavior: 'smooth' });
+    if (e.key === 'Tab') { e.preventDefault(); el.querySelector('[data-close]').focus(); }
+  };
+  el.addEventListener('click', (e) => { if (e.target.closest('[data-close]') || e.target.classList.contains('vcell')) close(); });
+  row.addEventListener('scroll', () => {
+    el.querySelector('.vcount').textContent = `${Math.round(row.scrollLeft / row.clientWidth) + 1} / ${ids.length}`;
+  }, { passive: true });
+  document.addEventListener('keydown', onKey);
+  document.body.appendChild(el);
+  hydratePhotos(el);
+  row.scrollLeft = row.clientWidth * index;
+  requestAnimationFrame(() => el.classList.add('show'));
+  el.querySelector('[data-close]').focus();
 }
 
 function initForm(r) {
@@ -345,7 +472,7 @@ views.home = () => {
       <a class="pill" href="#/settings">${I.svg(I.lock, 15)}둘만 보는 공간</a>
     </div>
     <div class="col">
-      <h1 class="h1 s">${esc(josa(s.names[0], '과', '와'))} ${esc(josa(s.names[1], '이', '가'))} 함께한 지<br><span class="num">${comma(t.days)}</span>일째예요</h1>
+      <h1 class="h1 s">${esc(josa(s.names[0], '과', '와'))} ${esc(josa(s.names[1], '이', '가'))} 함께한 지<br><span class="num" data-count="${t.days}">${comma(t.days)}</span>일째예요</h1>
       <div class="sub">${fullDate(s.start)}부터 · ${t.n}주년은 ${t.next.getMonth() + 1}월 ${t.next.getDate()}일이에요</div>
     </div>
     <img class="hero" src="img/room.png" alt="소파에 나란히 앉은 고양이와 곰">
@@ -460,14 +587,14 @@ views.item = (id) => {
   try { host = it.url ? new URL(it.url).hostname.replace(/^www\./, '') : ''; } catch { /* 주소 아님 */ }
   return `<div class="scroll">
     ${backBar(done ? '데이트 기록' : '가고 싶은 곳', done ? 'records' : 'bucket')}
-    ${done && it.record.photos.length ? `<img class="cover" data-photo="${coverOf(it.record)}" alt="${esc(it.title)} 대표 사진">` : ''}
+    ${done && it.record.photos.length ? `<button class="photobtn" data-act="view-photo" data-arg="0" aria-label="대표 사진 크게 보기"><img class="cover" data-photo="${coverOf(it.record)}" alt="${esc(it.title)} 대표 사진"></button>` : ''}
     <div class="col" style="gap:8px">
       <h1 class="h1 s" style="overflow-wrap:anywhere">${esc(it.title)}</h1>
       <div class="chips"><span class="tag">${esc(placeLabel(it))}</span><span class="tag">${esc(it.kind)}</span>${done && tripText(it.record) ? `<span class="tag warm">${tripText(it.record)}</span>` : ''}${done ? `<span class="tag warm">${tripDates(it.record)} 다녀옴</span>` : ''}</div>
       <div class="sub">${ago(it.createdAt)} ${esc(nameOf(it.by))}님이 담았어요</div>
     </div>
     ${done ? `<div class="card"><div class="body" style="font-size:16px;line-height:24px;color:var(--ink);overflow-wrap:anywhere">${esc(it.record.line) || '한 줄은 남기지 않았어요.'}</div></div>` : ''}
-    ${done && it.record.photos.length > 1 ? `<div class="photos">${it.record.photos.filter((p) => p !== coverOf(it.record)).map((p) => `<div class="thumb"><img data-photo="${p}" alt="${esc(it.title)} 사진"></div>`).join('')}</div>` : ''}
+    ${done && it.record.photos.length > 1 ? `<div class="photos">${it.record.photos.filter((p) => p !== coverOf(it.record)).map((p, i) => `<button class="thumb photobtn" data-act="view-photo" data-arg="${i + 1}" aria-label="사진 ${i + 2} 크게 보기"><img data-photo="${p}" alt=""></button>`).join('')}</div>` : ''}
     ${it.url ? `<a class="linkcard${src === '틱톡' ? ' warm' : ''}" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">
       <div class="col grow" style="gap:2px"><div class="h2">${esc(src)}에서 원본 보기</div><div class="u">${esc(host)}</div></div>${I.svg(I.out, 20)}</a>` : ''}
     ${it.note ? `<div class="note">${esc(it.note)}</div>` : ''}
@@ -801,6 +928,12 @@ const act = {
   'set-kind': (v) => { ui.form.kind = v; render(); },
   'map-scope': (v) => { ui.mapScope = v; render(); },
   'map-sel': (v) => { ui.mapSel = v; render(); },
+  'view-photo': (i) => {
+    const it = findItem(route().arg);
+    if (!it || !it.record) return;
+    const c = coverOf(it.record);
+    viewPhotos([c, ...it.record.photos.filter((p) => p !== c)], Number(i) || 0);
+  },
   'map-zoom': (v) => { ui.mapZoom = Math.max(1, Math.min(4, ui.mapZoom + Number(v))); ui.mapFocus = true; render(); },
   'travel-scope': (v) => { ui.travelScope = v; render(); },
   'auth-mode': () => { ui.authMode = ui.authMode === 'up' ? 'in' : 'up'; ui.err = ''; ui.info = ''; render(); },
@@ -863,7 +996,7 @@ const act = {
   delete: async (id) => {
     const it = findItem(id);
     if (!it) return;
-    if (!confirm(`"${it.title}" 항목을 지울까요?\n사진과 댓글도 함께 지워지고 되돌릴 수 없어요.`)) return;
+    if (!(await ask({ title: `"${it.title}" 항목을 지울까요?`, body: '사진과 댓글도 함께 지워지고 되돌릴 수 없어요.', ok: '지우기', danger: true }))) return;
     if (it.record) await photos.remove(it.record.photos);
     const back = it.status === 'done' ? 'records' : 'bucket';
     await store.removeItem(id);
@@ -871,13 +1004,14 @@ const act = {
     go(back);
   },
   logout: async () => {
+    if (S().settings && !(await ask({ title: '로그아웃할까요?', body: '기록은 그대로 남아 있고, 다시 로그인하면 볼 수 있어요.', ok: '로그아웃' }))) return;
     await store.signOut();
     bio.disable();
     ui.form = {}; ui.err = ''; ui.info = ''; ui.authMode = 'in'; lastKey = '';
     go('home');
   },
   wipe: async () => {
-    if (!confirm('버킷리스트와 기록, 사진을 모두 지울까요?\n애인 폰에서도 사라지고 되돌릴 수 없어요.')) return;
+    if (!(await ask({ title: '모든 기록을 지울까요?', body: '버킷리스트와 기록, 사진이 애인 폰에서도 사라지고 되돌릴 수 없어요.', ok: '모두 지우기', danger: true }))) return;
     await store.wipe();
     toast('모두 지웠어요');
     go('home');
@@ -957,12 +1091,15 @@ document.addEventListener('submit', async (e) => {
   e.preventDefault();
   if (sending) return;
   sending = true;
+  const btn = form.querySelector('button[type=submit]');
+  if (btn) { btn.classList.add('busy'); btn.setAttribute('aria-busy', 'true'); }
   const data = Object.fromEntries(new FormData(form));
   Object.keys(data).forEach((k) => { if (typeof data[k] === 'string' && k !== 'pass') ui.form[k] = data[k]; });
   let err;
   try { err = await submit[form.dataset.form](data, form); }
   catch (ex) { err = friendly(ex); }
   sending = false;
+  if (btn && btn.isConnected) { btn.classList.remove('busy'); btn.removeAttribute('aria-busy'); }
   if (typeof err === 'string') {
     ui.err = err;
     render();
