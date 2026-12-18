@@ -1,5 +1,5 @@
-import { store, photos } from './store.js?v=21';
-import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=21';
+import { store, photos } from './store.js?v=22';
+import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=22';
 import { MAP_VIEW, MAP_UNITS } from './korea.js';
 
 const $app = document.getElementById('app');
@@ -129,6 +129,9 @@ const I = {
   camera: '<rect x="3" y="7" width="18" height="13" rx="2"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8 7l1.5-3h5L16 7"/>',
   map: '<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/>',
   bag: '<rect x="4" y="8" width="16" height="12" rx="2"/><path d="M9 8V5h6v3"/>',
+  cal: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16"/>',
+  memo: '<path d="M6 4h9l4 4v12H6z"/><path d="M9 12h7M9 16h5"/>',
+  next: '<path d="M9 6l6 6-6 6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>',
   bell: '<path d="M6 16V11a6 6 0 0112 0v5l2 2H4z"/><path d="M10 21h4"/>',
@@ -198,7 +201,7 @@ const nav = (cur) => `<nav class="nav" aria-label="주 메뉴">${NAV.map(([k, la
 const backBar = (title, backTo, right = '') => `<div class="row"><a class="iconbtn" href="#/${backTo}" aria-label="뒤로">${I.svg(I.back)}</a><div class="h2 grow">${esc(title)}</div>${right}</div>`;
 
 /* ---------- 화면 그리기와 전환 ---------- */
-const DEPTH = { chat: 0, home: 0, bucket: 0, records: 0, map: 0, travel: 0, settings: 1, add: 1, item: 1, write: 2 };
+const DEPTH = { cal: 1, memos: 1, event: 2, memo: 2, chat: 0, home: 0, bucket: 0, records: 0, map: 0, travel: 0, settings: 1, add: 1, item: 1, write: 2 };
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const buzz = (ms = 8) => { try { if (navigator.vibrate) navigator.vibrate(ms); } catch { /* 지원 안 함 */ } };
 const scrollMemo = {};
@@ -231,7 +234,9 @@ function onRoute() {
   };
   if (document.startViewTransition && !calm() && !ui.boot) {
     document.documentElement.dataset.dir = dir;
-    document.startViewTransition(draw);
+    const vt = document.startViewTransition(draw);
+    // 빠르게 연달아 이동하면 앞 전환이 건너뛰어진다. 오류가 아니므로 조용히 넘긴다.
+    [vt.ready, vt.finished, vt.updateCallbackDone].forEach((p) => p && p.catch(() => {}));
   } else draw();
 }
 function render() {
@@ -391,6 +396,13 @@ function initForm(r) {
       : { url: shared, title: '', region: last, area: '', sgg: guessUnit(last, ''), continent: '아시아', country: '', kind: '맛집', note: '', info: '' };
     ui.linkNote = '';
     if (!it && shared) setTimeout(lookupLink, 0);
+  } else if (r.name === 'event') {
+    const it = r.arg.startsWith('cal-') ? findItem(r.arg) : null;
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(r.arg) ? r.arg : ymd(new Date());
+    ui.form = it ? { title: it.title, date: it.date, time: it.time || '', note: it.note || '' } : { title: '', date: day, time: '', note: '' };
+  } else if (r.name === 'memo') {
+    const it = findItem(r.arg);
+    ui.form = it ? { title: it.title, text: it.text || '' } : { title: '', text: '' };
   } else if (r.name === 'write') {
     const it = r.arg ? findItem(r.arg) : null;
     const rec = it && it.record;
@@ -518,7 +530,10 @@ views.home = () => {
       <a href="#/add"><div class="ic" style="background:#F8ECD0;color:#7A5A0A">${I.svg(I.plus, 20)}</div><b>링크 담기</b><span>가고 싶은 곳</span></a>
       <a href="#/map"><div class="ic" style="background:#E3EBF2;color:#2F4E6E">${I.svg(I.map, 20)}</div><b>우리 지도</b><span>다녀온 곳</span></a>
       <a href="#/bucket"><div class="ic" style="background:#E6EDDF;color:#3E5A2A">${I.svg(I.list, 20)}</div><b>버킷리스트</b><span>전체 보기</span></a>
+      <a href="#/cal"><div class="ic" style="background:#E3E8F5;color:#2F3E6E">${I.svg(I.cal, 20)}</div><b>캘린더</b><span>우리 일정</span></a>
+      <a href="#/memos"><div class="ic" style="background:#F8ECD6;color:#7A5A12">${I.svg(I.memo, 20)}</div><b>메모</b><span>같이 쓰기</span></a>
     </div>
+    ${upcomingCard()}
   </div>${nav('home')}`;
 };
 
@@ -560,6 +575,102 @@ views.bucket = () => {
 };
 
 /* ---------- 지역 입력(담기·기록 공통) ---------- */
+/* ---------- 캘린더 · 메모 (기록과 같은 보관함에 종류만 달리해 넣는다) ---------- */
+const events = () => S().items.filter((i) => i.type === 'event').sort((a, b) => (a.date + (a.time || '99') < b.date + (b.time || '99') ? -1 : 1));
+const memos = () => S().items.filter((i) => i.type === 'memo').sort((a, b) => b.updatedAt - a.updatedAt);
+const timeText = (t) => { if (!t) return '하루 종일'; const [h, m] = t.split(':').map(Number); return `${h < 12 ? '오전' : '오후'} ${h % 12 || 12}:${pad(m)}`; };
+const dText = (s) => { const d = parseYmd(s); return `${d.getMonth() + 1}월 ${d.getDate()}일 ${'일월화수목금토'[d.getDay()]}요일`; };
+const dday = (s) => { const n = Math.round((parseYmd(s) - parseYmd(ymd(new Date()))) / 86400000); return n === 0 ? '오늘' : n === 1 ? '내일' : `D-${n}`; };
+function upcomingCard() {
+  const today = ymd(new Date());
+  const list = events().filter((e) => e.date >= today).slice(0, 3);
+  if (!list.length) return '';
+  return `<div class="card col" style="gap:4px">
+    <a class="between" href="#/cal"><div class="h2">다가오는 일정</div><span class="sub">전체 보기</span></a>
+    ${list.map((e) => `<a class="evrow" href="#/event/${e.id}"><span class="dd">${dday(e.date)}</span><span class="col grow" style="gap:0;min-width:0"><span class="t one">${esc(e.title)}</span><span class="sub one">${dText(e.date)} · ${timeText(e.time)}</span></span></a>`).join('')}
+  </div>`;
+}
+views.cal = () => {
+  const today = ymd(new Date());
+  if (!ui.calDay) ui.calDay = today;
+  if (!ui.calMonth) ui.calMonth = ui.calDay.slice(0, 7);
+  const [y, m] = ui.calMonth.split('-').map(Number);
+  const first = new Date(y, m - 1, 1);
+  const days = new Date(y, m, 0).getDate();
+  const evs = events();
+  const recs = doneItems();
+  const cells = [];
+  for (let i = 0; i < first.getDay(); i++) cells.push('<span></span>');
+  for (let d = 1; d <= days; d++) {
+    const key = `${ui.calMonth}-${pad(d)}`;
+    const ne = evs.filter((e) => e.date === key).length;
+    const nr = recs.filter((r) => r.record.date === key).length;
+    const dow = new Date(y, m - 1, d).getDay();
+    const label = `${m}월 ${d}일${ne ? `, 일정 ${ne}개` : ''}${nr ? `, 기록 ${nr}개` : ''}`;
+    cells.push(`<button class="cd${key === ui.calDay ? ' on' : ''}${key === today ? ' today' : ''}${dow === 0 ? ' sun' : ''}" data-act="cal-day" data-arg="${key}" aria-label="${label}" aria-pressed="${key === ui.calDay}"><span>${d}</span><i>${ne ? '<b class="e"></b>' : ''}${nr ? '<b class="r"></b>' : ''}</i></button>`);
+  }
+  const dayEvs = evs.filter((e) => e.date === ui.calDay);
+  const dayRecs = recs.filter((r) => r.record.date === ui.calDay);
+  return `<div class="scroll">
+    ${backBar('캘린더', 'home', `<a class="pill" href="#/event/${ui.calDay}">${I.svg(I.plus, 16, 2.2)}일정 추가</a>`)}
+    <div class="card col" style="gap:10px">
+      <div class="between">
+        <button class="iconbtn" data-act="cal-month" data-arg="-1" aria-label="이전 달">${I.svg(I.back)}</button>
+        <button class="calttl" data-act="cal-today" aria-label="${y}년 ${m}월, 누르면 오늘로">${y}년 ${m}월</button>
+        <button class="iconbtn" data-act="cal-month" data-arg="1" aria-label="다음 달">${I.svg(I.next)}</button>
+      </div>
+      <div class="calgrid head" aria-hidden="true">${[...'일월화수목금토'].map((w, i) => `<span${i === 0 ? ' class="sun"' : ''}>${w}</span>`).join('')}</div>
+      <div class="calgrid">${cells.join('')}</div>
+      <div class="row sub" style="gap:12px;font-size:12px"><span class="row" style="gap:4px"><b class="lg e"></b>일정</span><span class="row" style="gap:4px"><b class="lg r"></b>다녀온 기록</span></div>
+    </div>
+    <div class="h2">${dText(ui.calDay)}</div>
+    ${dayEvs.map((e) => `<a class="item" href="#/event/${e.id}"><div class="badge">${I.svg(I.cal, 20)}</div><div class="col grow" style="gap:2px;min-width:0"><div class="t" style="font-weight:700;overflow-wrap:anywhere">${esc(e.title)}</div><div class="sub">${timeText(e.time)} · ${esc(nameOf(e.by))}</div>${e.note ? `<div class="sub" style="overflow-wrap:anywhere">${esc(e.note)}</div>` : ''}</div></a>`).join('')}
+    ${dayRecs.map((r) => `<a class="item" href="#/item/${r.id}"><div class="badge warm">${I.svg(I.camera, 20)}</div><div class="col grow" style="gap:2px;min-width:0"><div class="t" style="font-weight:700;overflow-wrap:anywhere">${esc(r.title)}</div><div class="sub">다녀온 기록 · 사진 ${r.record.photos.length}장</div></div></a>`).join('')}
+    ${!dayEvs.length && !dayRecs.length ? `<div class="empty"><div class="body">이 날은 일정이 없어요.</div><a class="btn sm" href="#/event/${ui.calDay}">${I.svg(I.plus, 18, 2.2)}일정 추가</a></div>` : ''}
+  </div>`;
+};
+views.event = (arg) => {
+  const it = arg.startsWith('cal-') ? findItem(arg) : null;
+  if (arg.startsWith('cal-') && !it) return `<div class="scroll">${backBar('찾을 수 없어요', 'cal')}<div class="empty"><div class="body">지워졌거나 없는 일정이에요.</div></div></div>`;
+  const f = ui.form;
+  return `<div class="scroll">
+    ${backBar(it ? '일정 고치기' : '일정 추가', 'cal')}
+    <form data-form="event" data-id="${it ? it.id : ''}" class="col" style="gap:14px" novalidate>
+      <label class="field"><span>무슨 일정</span><input class="input" name="title" value="${esc(f.title)}" maxlength="40" placeholder="예: 안동 여행, 300일" autocomplete="off"></label>
+      <label class="field"><span>날짜</span><input class="input" type="date" name="date" value="${esc(f.date)}"></label>
+      <label class="field"><span>시간 (선택)</span><input class="input" type="time" name="time" value="${esc(f.time)}"><small>비워 두면 하루 종일 일정이에요.</small></label>
+      <label class="field"><span>메모 (선택)</span><textarea name="note" maxlength="200" placeholder="준비물, 예약 정보 등">${esc(f.note)}</textarea></label>
+      ${ui.err ? `<div class="err" role="alert">${esc(ui.err)}</div>` : ''}
+      <button class="btn" type="submit">${it ? '고친 내용 저장' : '일정 저장'}</button>
+    </form>
+    ${it ? `<button class="btn text danger" data-act="del-plain" data-arg="${it.id}" style="align-self:center">이 일정 지우기</button>` : ''}
+  </div>`;
+};
+views.memos = () => {
+  const list = memos();
+  return `<div class="scroll">
+    ${backBar('같이 쓰는 메모', 'home', `<a class="pill" href="#/memo/new">${I.svg(I.plus, 16, 2.2)}새 메모</a>`)}
+    ${list.length ? list.map((n) => `<a class="item" href="#/memo/${n.id}"><div class="badge warm">${I.svg(I.memo, 20)}</div><div class="col grow" style="gap:2px;min-width:0"><div class="t one" style="font-weight:700">${esc(n.title)}</div>${n.text ? `<div class="sub two">${esc(n.text)}</div>` : ''}<div class="sub" style="font-size:12px">${esc(nameOf(n.updatedBy))} · ${ago(n.updatedAt)}</div></div></a>`).join('')
+      : `<div class="empty"><img src="img/cafe.png" alt=""><div class="h2">아직 메모가 없어요</div><div class="body">장보기 목록, 여행 준비물, 가고 싶은 곳을 둘이 같이 적어 보세요.</div><a class="btn sm" href="#/memo/new">${I.svg(I.plus, 18, 2.2)}첫 메모 쓰기</a></div>`}
+  </div>`;
+};
+views.memo = (arg) => {
+  const it = findItem(arg);
+  if (arg !== 'new' && !it) return `<div class="scroll">${backBar('찾을 수 없어요', 'memos')}<div class="empty"><div class="body">지워졌거나 없는 메모예요.</div></div></div>`;
+  const f = ui.form;
+  return `<div class="scroll">
+    ${backBar(it ? '메모' : '새 메모', 'memos')}
+    <form data-form="memo" data-id="${it ? it.id : ''}" class="col" style="gap:14px" novalidate>
+      <label class="field"><span>제목</span><input class="input" name="title" value="${esc(f.title)}" maxlength="40" placeholder="예: 제주 여행 준비물" autocomplete="off"></label>
+      <label class="field"><span>내용</span><textarea name="text" maxlength="5000" style="min-height:260px" placeholder="둘 다 고칠 수 있어요">${esc(f.text)}</textarea>
+      ${it ? `<small>마지막으로 고친 사람: ${esc(nameOf(it.updatedBy))} · ${ago(it.updatedAt)}</small>` : ''}</label>
+      ${ui.err ? `<div class="err" role="alert">${esc(ui.err)}</div>` : ''}
+      <button class="btn" type="submit">저장</button>
+    </form>
+    ${it ? `<button class="btn text danger" data-act="del-plain" data-arg="${it.id}" style="align-self:center">이 메모 지우기</button>` : ''}
+  </div>`;
+};
+
 /* ---------- 둘만의 대화 ---------- */
 const seenAt = () => Number(localStorage.getItem('uri.chatSeen') || 0);
 const unread = () => { const t = seenAt(); return S().msgs.filter((m) => m.by !== me() && m.at > t).length; };
@@ -1047,6 +1158,37 @@ const submit = {
     toast('버킷리스트에 담았어요');
     go('bucket');
   },
+  async event(_, form) {
+    const f = ui.form;
+    if (!f.title.trim()) return '무슨 일정인지 적어 주세요.';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date || '')) return '날짜를 골라 주세요.';
+    const old = form.dataset.id ? findItem(form.dataset.id) : null;
+    const patch = { title: f.title.trim(), date: f.date, time: /^\d{2}:\d{2}$/.test(f.time || '') ? f.time : '', note: (f.note || '').trim() };
+    if (old) {
+      const before = { ...old };
+      Object.assign(old, patch);
+      try { await store.saveItem(old); } catch (e) { Object.assign(old, before); throw e; }
+    } else await store.saveItem({ id: 'cal-' + store.id(), type: 'event', ...patch, by: me(), createdAt: Date.now() });
+    ui.calDay = f.date;
+    ui.calMonth = f.date.slice(0, 7);
+    toast('일정을 저장했어요');
+    go('cal');
+  },
+  async memo(_, form) {
+    const f = ui.form;
+    const text = (f.text || '').trim();
+    const title = f.title.trim() || text.split('\n')[0].slice(0, 20);
+    if (!title) return '제목이나 내용을 적어 주세요.';
+    const old = form.dataset.id ? findItem(form.dataset.id) : null;
+    const patch = { title, text, updatedAt: Date.now(), updatedBy: me() };
+    if (old) {
+      const before = { ...old };
+      Object.assign(old, patch);
+      try { await store.saveItem(old); } catch (e) { Object.assign(old, before); throw e; }
+    } else await store.saveItem({ id: 'memo-' + store.id(), type: 'memo', ...patch, by: me() });
+    toast('메모를 저장했어요');
+    go('memos');
+  },
   async chat(data, form) {
     const text = (data.text || '').trim();
     if (!text) return;
@@ -1120,6 +1262,23 @@ const act = {
   'set-kind': (v) => { ui.form.kind = v; render(); },
   'map-scope': (v) => { ui.mapScope = v; render(); },
   'map-sel': (v) => { ui.mapSel = v; render(); },
+  'cal-day': (d) => { ui.calDay = d; render(); },
+  'cal-month': (n) => {
+    const [y, m] = ui.calMonth.split('-').map(Number);
+    const d = new Date(y, m - 1 + Number(n), 1);
+    ui.calMonth = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+    render();
+  },
+  'cal-today': () => { ui.calDay = ymd(new Date()); ui.calMonth = ui.calDay.slice(0, 7); render(); },
+  'del-plain': async (id) => {
+    const it = findItem(id);
+    if (!it) return;
+    const what = it.type === 'event' ? '일정' : '메모';
+    if (!(await ask({ title: `"${it.title}" ${what}${what === '메모' ? '를' : '을'} 지울까요?`, body: '애인 폰에서도 사라지고 되돌릴 수 없어요.', ok: '지우기', danger: true }))) return;
+    await store.removeItem(id);
+    toast('지웠어요');
+    go(it.type === 'event' ? 'cal' : 'memos');
+  },
   'chat-save': (url) => { sessionStorage.setItem('uri.share', url); go('add'); },
   'view-photo': (i) => {
     const it = findItem(route().arg);
@@ -1327,7 +1486,7 @@ async function sync() {
   const el = document.activeElement;
   const typing = el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
   if (route().name === 'chat') { drawChat(); return; }
-  if (!typing && !['add', 'write', 'settings'].includes(route().name)) render();
+  if (!typing && !['add', 'write', 'settings', 'event', 'memo'].includes(route().name)) render();
 }
 window.addEventListener('hashchange', sync);
 document.addEventListener('visibilitychange', () => {
