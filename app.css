@@ -325,3 +325,6 @@ img[data-photo].ld { opacity: 0; }
 }
 .vcell { position: relative; }
 .vcell:has(.ld)::before { content: ''; position: absolute; width: 28px; height: 28px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, .25); border-top-color: #fff; animation: spin .8s linear infinite; }
+.infobox { padding: 14px; border-radius: 20px; background: var(--warm2); gap: 8px; }
+.infobox textarea { min-height: 76px; background: #fff; }
+.field small.linknote { color: var(--body); font-weight: 600; }

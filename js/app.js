@@ -383,8 +383,10 @@ function initForm(r) {
     sessionStorage.removeItem('uri.share');
     const it = r.arg ? findItem(r.arg) : null;
     ui.form = it
-      ? { url: it.url || '', title: it.title, region: it.region, area: it.area || '', sgg: unitKey(it), continent: it.continent || '아시아', country: it.country || '', kind: it.kind, note: it.note || '' }
-      : { url: shared, title: '', region: last, area: '', sgg: guessUnit(last, ''), continent: '아시아', country: '', kind: '맛집', note: '' };
+      ? { url: it.url || '', title: it.title, region: it.region, area: it.area || '', sgg: unitKey(it), continent: it.continent || '아시아', country: it.country || '', kind: it.kind, note: it.note || '', info: '' }
+      : { url: shared, title: '', region: last, area: '', sgg: guessUnit(last, ''), continent: '아시아', country: '', kind: '맛집', note: '', info: '' };
+    ui.linkNote = '';
+    if (!it && shared) setTimeout(lookupLink, 0);
   } else if (r.name === 'write') {
     const it = r.arg ? findItem(r.arg) : null;
     const rec = it && it.record;
@@ -554,6 +556,89 @@ views.bucket = () => {
 };
 
 /* ---------- 지역 입력(담기·기록 공통) ---------- */
+/* ---------- 본문·댓글에서 가게 이름과 지역 찾기 ---------- */
+const KIND_WORDS = [
+  ['캠핑장', /캠핑|글램핑|차박|카라반/], ['카페', /카페|커피|디저트|베이커리|빵집|브런치/], ['숙소', /숙소|호텔|펜션|스테이|리조트|에어비앤비|한옥스테이/],
+  ['전시·공연', /전시|공연|팝업|미술관|박물관|뮤지컬|콘서트/], ['체험', /체험|원데이|클래스|공방|만들기/], ['산책', /산책|공원|둘레길|수목원|숲길/],
+  ['맛집', /맛집|식당|고기|국밥|파스타|오마카세|횟집|술집|이자카야|포차|레스토랑/],
+];
+const looksLikeAddress = (t) => /(특별시|광역시|[가-힣]+도\s|[가-힣]+(시|군|구)\s)/.test(t + ' ') && /([가-힣0-9]+(로|길)\s?\d|[가-힣]+(동|읍|면|리)\s?\d)/.test(t);
+const tidy = (t) => t.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, ' ').replace(/https?:\S+/g, ' ').replace(/[#@]\S+/g, ' ').replace(/^[\s:：\-·|~]+|[\s:：\-·|~,.!]+$/g, '').replace(/\s+/g, ' ').trim();
+function readInfo(text) {
+  const out = { title: '', area: '', region: '', sgg: '', kind: '' };
+  const lines = (text || '').split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  if (!lines.length) return out;
+  const addr = [];
+  const marked = [];
+  for (const l of lines) {
+    const a = l.match(/(?:주소|위치|오시는\s?길)\s*[:：\-]?\s*(.+)/);
+    if (a) addr.push(tidy(a[1]));
+    const m = l.match(/(?:📍|📌|🏠|🏡|상호명?|가게명?|매장명?|업체명?|장소|이름)\s*[:：\-]?\s*(.+)/u);
+    if (m) { const v = tidy(m[1]); if (v) (looksLikeAddress(v) ? addr : marked).push(v); }
+  }
+  let name = marked.find((v) => v.length >= 2) || '';
+  if (!name) {
+    const b = text.match(/[「『<\[【《]([^」』>\]】》\n]{2,25})[」』>\]】》]/);
+    if (b) name = tidy(b[1]);
+  }
+  out.title = name.split(/\s{2,}|\s[|/]\s/)[0].slice(0, 40);
+  // 지역은 믿을 만한 곳부터 본다: 주소 줄 → 표시된 줄 → 해시태그 → 글 전체
+  const tags = (text.match(/#[^\s#]+/g) || []).join(' ');
+  for (const src of [addr.join(' '), marked.join(' '), tags, text]) {
+    if (!src) continue;
+    const k = guessAnywhere(src);
+    if (k) { const u = UNIT[k]; out.sgg = k; out.region = u.s; out.area = u.n; break; }
+    const c = CITY_KEYS.find(([n]) => src.replace(/\s/g, '').includes(n));
+    if (c) { out.region = c[1]; out.area = c[0]; out.sgg = guessUnit(c[1], c[0]); break; }
+  }
+  const kw = KIND_WORDS.find(([, re]) => re.test(text));
+  if (kw) out.kind = kw[0];
+  return out;
+}
+// 찾은 내용을 폼에 채운다. 사람이 이미 적은 이름과 한마디는 건드리지 않는다.
+function fillFromInfo(text) {
+  const f = ui.form;
+  const r = readInfo(text);
+  const got = [];
+  if (r.title && !f.title.trim()) { f.title = r.title; got.push('이름'); }
+  if (r.region) { f.region = r.region; f.area = r.area; f.sgg = r.sgg; got.push('지역'); }
+  if (r.kind) { f.kind = r.kind; got.push('종류'); }
+  if (!f.note.trim()) f.note = tidy(text.split(/\n/).find((l) => tidy(l).length > 3) || '').slice(0, 200);
+  return got;
+}
+// 틱톡은 영상 설명을 공개로 내주는 창구가 있다. 인스타는 없어서 붙여넣기로 받는다.
+let lookedUp = '';
+async function lookupLink() {
+  const f = ui.form;
+  const url = cleanUrl(f.url || '');
+  if (!url || url === lookedUp || route().name !== 'add') return;
+  lookedUp = url;
+  const src = sourceOf(url);
+  if (src !== '틱톡') {
+    ui.linkNote = src === '인스타' ? '인스타는 본문을 자동으로 못 가져와요. 본문이나 댓글을 복사해서 아래 칸에 붙여넣어 주세요.' : '';
+    render();
+    return;
+  }
+  ui.linkNote = '틱톡에서 영상 설명을 가져오는 중이에요';
+  render();
+  let text = '';
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 7000);
+    const res = await fetch('https://www.tiktok.com/oembed?url=' + encodeURIComponent(url), { signal: ctl.signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
+    clearTimeout(timer);
+    if (res.ok) text = String((await res.json()).title || '').slice(0, 2000);
+  } catch { /* 막혀 있거나 느리면 붙여넣기로 안내한다 */ }
+  if (ui.form !== f || route().name !== 'add') return;
+  if (!text) ui.linkNote = '영상 설명을 가져오지 못했어요. 본문이나 댓글을 복사해서 아래 칸에 붙여넣어 주세요.';
+  else {
+    if (!f.info.trim()) f.info = text;
+    const got = fillFromInfo(text);
+    ui.linkNote = got.length ? `영상 설명에서 ${got.join('·')} 칸을 채웠어요. 맞는지 확인해 주세요.` : '영상 설명을 가져왔지만 가게 정보는 못 찾았어요. 댓글에 있다면 아래 칸에 붙여넣어 주세요.';
+  }
+  render();
+}
+
 function regionFields(f) {
   const opts = [...SIDO.slice().sort((a, b) => a.localeCompare(b, 'ko')), '해외'];
   const sel = `<select name="region" data-rerender>${opts.map((o) => `<option${o === f.region ? ' selected' : ''}>${o}</option>`).join('')}</select>`;
@@ -589,7 +674,13 @@ views.add = (id) => {
         <div class="row"><input class="input grow" name="url" inputmode="url" value="${esc(f.url)}" placeholder="인스타·틱톡 링크 붙여넣기" autocomplete="off">
         <button type="button" class="btn sm light" data-act="paste">붙여넣기</button></div>
         <small>${src ? `${esc(src)} 링크로 담겨요.` : '인스타·틱톡에서 공유 → 링크 복사 후 붙여넣기를 눌러요. 링크 없이 이름만 적어도 돼요.'}</small>
+        ${ui.linkNote ? `<small class="linknote" role="status">${esc(ui.linkNote)}</small>` : ''}
       </label>
+      <div class="field infobox"><label for="info"><span>본문·댓글 붙여넣기 (선택)</span></label>
+        <textarea id="info" name="info" maxlength="2000" placeholder="가게 정보가 적힌 본문이나 댓글을 복사해서 붙여넣으면 이름·지역·종류를 찾아 채워요">${esc(f.info || '')}</textarea>
+        <div class="row" style="gap:8px"><button type="button" class="btn sm light" data-act="paste-info">붙여넣기</button><button type="button" class="btn sm" data-act="fill-info">정보 찾아 채우기</button></div>
+        <small>붙여넣은 글 전체는 저장되지 않아요. 찾은 내용과 첫 줄(한마디)만 아래 칸에 채워져요.</small>
+      </div>
       <label class="field"><span>이름</span><input class="input" name="title" value="${esc(f.title)}" maxlength="40" placeholder="예: 전포동 소금빵 카페" autocomplete="off"></label>
       ${regionFields(f)}
       <div class="field"><span>종류</span><div class="chips">${KINDS.map((k) => chip(k, k === f.kind, 'set-kind')).join('')}</div></div>
@@ -982,12 +1073,27 @@ const act = {
     toast('버킷리스트에 담았어요');
     render();
   },
+  'paste-info': async () => {
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      if (!text) { toast('복사해 둔 글이 없어요'); return; }
+      ui.form.info = text.slice(0, 2000);
+      act['fill-info']();
+    } catch { toast('붙여넣기 권한이 없어요. 칸을 길게 눌러 직접 붙여넣어 주세요'); }
+  },
+  'fill-info': () => {
+    const text = (ui.form.info || '').trim();
+    if (!text) { toast('먼저 본문이나 댓글을 붙여넣어 주세요'); return; }
+    const got = fillFromInfo(text);
+    toast(got.length ? `${got.join('·')} 칸을 채웠어요. 맞는지 확인해 주세요` : '가게 정보를 찾지 못했어요. 직접 적어 주세요');
+    render();
+  },
   paste: async () => {
     try {
       const text = await navigator.clipboard.readText();
       const url = cleanUrl(text);
       if (!url) { ui.err = '복사해 둔 링크를 찾지 못했어요. 링크를 복사한 뒤 다시 눌러 주세요.'; }
-      else { ui.form.url = url; ui.err = ''; }
+      else { ui.form.url = url; ui.err = ''; setTimeout(lookupLink, 0); }
     } catch {
       ui.err = '붙여넣기 권한이 없어요. 링크 칸을 길게 눌러 직접 붙여넣어 주세요.';
     }
@@ -1074,6 +1180,7 @@ document.addEventListener('change', async (e) => {
     return;
   }
   if (el.hasAttribute('data-sgg')) { ui.form.sgg = el.value; render(); return; }
+  if (el.name === 'url' && route().name === 'add') { lookupLink(); return; }
   if (el.hasAttribute('data-photo-input')) {
     const form = ui.form;
     const files = [...el.files].filter((f) => f.type.startsWith('image/')).slice(0, MAX_PHOTOS - form.photos.length);
