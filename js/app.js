@@ -1,9 +1,10 @@
 import { store, photos } from './store.js';
 import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js';
+import { MAP_VIEW, MAP_UNITS } from './korea.js';
 
 const $app = document.getElementById('app');
 const S = () => store.state;
-const ui = { boot: true, authMode: 'in', spaceMode: 'new', info: '', form: {}, err: '', toast: '', bucket: { region: '전체', kind: '전체' }, mapScope: '국내', mapSel: '', travelScope: '국내', busy: false };
+const ui = { boot: true, authMode: 'in', spaceMode: 'new', info: '', form: {}, err: '', toast: '', bucket: { region: '전체', kind: '전체' }, mapScope: '국내', mapSel: '', mapZoom: 1, mapFocus: false, travelScope: '국내', busy: false };
 
 /* ---------- 도우미 ---------- */
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -70,6 +71,32 @@ function guessSido(text) {
   const hit = CITY_KEYS.find(([n]) => t.includes(n));
   return hit ? hit[1] : '';
 }
+// 지도 단위(시·군). 광역시·특별시·세종은 통째로 하나다.
+const UNIT = Object.fromEntries(MAP_UNITS.map((u) => [u.k, u]));
+const METRO = ['서울', '부산', '대구', '인천', '광주', '대전', '울산', '세종'];
+const ALIAS = { 황리단길: '경주', 분당: '성남', 판교: '성남', 일산: '고양', 동탄: '화성', 안면도: '태안', 마산: '창원', 진해: '창원', 애월: '제주', 협재: '제주', 우도: '제주', 성산: '서귀포', 중문: '서귀포', 울릉도: '울릉', 독도: '울릉' };
+const unitsOf = (sido) => MAP_UNITS.filter((u) => u.s === sido);
+function guessUnit(sido, text) {
+  if (METRO.includes(sido)) return sido;
+  const t = (text || '').replace(/\s/g, '');
+  const list = unitsOf(sido).slice().sort((a, b) => b.n.length - a.n.length);
+  const direct = list.find((u) => t.includes(u.n) && !(u.n === '제주' && /서귀포/.test(t)));
+  const alias = Object.keys(ALIAS).find((a) => t.includes(a) && list.some((u) => u.n === ALIAS[a]));
+  if (alias && !(direct && direct.n !== sido)) return list.find((u) => u.n === ALIAS[alias]).k;
+  return direct ? direct.k : '';
+}
+function unitKey(it) {
+  if (it.region === '해외') return '';
+  if (METRO.includes(it.region)) return it.region;
+  if (it.sgg && UNIT[it.sgg] && UNIT[it.sgg].s === it.region) return it.sgg;
+  return guessUnit(it.region, `${it.area || ''} ${it.title}`);
+}
+const unitHint = (f) => {
+  if (METRO.includes(f.region)) return `지도에서는 ${f.region} 모양에 채워져요.`;
+  if (f.sgg && UNIT[f.sgg]) return `지도에서는 ${UNIT[f.sgg].n} 모양에 채워져요.`;
+  return (f.area || '').trim() ? '아래에서 시·군을 직접 골라 주세요.' : '도시 이름을 적으면 지도에서 알아서 찾아요. 예: 안동';
+};
+const sggOptions = (f) => `<option value="">시·군 고르기</option>${unitsOf(f.region).map((u) => `<option value="${esc(u.k)}"${u.k === f.sgg ? ' selected' : ''}>${esc(u.n)}</option>`).join('')}`;
 const cityHint = (text, region) => {
   if (!(text || '').trim()) return '도시 이름을 적으면 지도 칸을 알아서 골라요. 예: 안동 → 경북';
   return guessSido(text) ? `지도에서는 ${region} 칸에 채워져요.` : '아래에서 지도 칸을 직접 골라 주세요.';
@@ -172,16 +199,28 @@ function render() {
   else html = (views[r.name] || views.home)(r.arg);
   const sc = $app.querySelector('.scroll');
   const keep = sc && $app.dataset.view === r.name ? sc.scrollTop : 0;
+  const mw = $app.querySelector('.mapwrap');
+  const keepMap = mw && $app.dataset.view === r.name ? [mw.scrollLeft, mw.scrollTop] : null;
   $app.innerHTML = `<div class="screen">${html}${ui.toast ? `<div class="toast" role="status">${esc(ui.toast)}</div>` : ''}</div>`;
   $app.dataset.view = r.name;
   const sc2 = $app.querySelector('.scroll');
   if (sc2) sc2.scrollTop = keep;
+  const mw2 = $app.querySelector('.mapwrap');
+  if (mw2 && ui.mapFocus) {
+    const u = UNIT[ui.mapSel];
+    const k = mw2.scrollWidth / MAP_VIEW[0];
+    const [cx, cy] = u ? u.c : [MAP_VIEW[0] / 2, MAP_VIEW[1] / 2];
+    mw2.scrollLeft = cx * k - mw2.clientWidth / 2;
+    mw2.scrollTop = cy * k - mw2.clientHeight / 2;
+    ui.mapFocus = false;
+  } else if (mw2 && keepMap) { mw2.scrollLeft = keepMap[0]; mw2.scrollTop = keepMap[1]; }
   hydratePhotos();
 }
 function hydratePhotos() {
-  $app.querySelectorAll('img[data-photo]').forEach(async (img) => {
+  $app.querySelectorAll('[data-photo]').forEach(async (img) => {
     const u = await photos.url(img.dataset.photo);
-    if (u) img.src = u;
+    if (!u) return;
+    if (img.tagName.toLowerCase() === 'image') img.setAttribute('href', u); else img.src = u;
   });
 }
 let toastTimer;
@@ -199,12 +238,12 @@ function initForm(r) {
   } else if (r.name === 'add') {
     const shared = sessionStorage.getItem('uri.share') || '';
     sessionStorage.removeItem('uri.share');
-    ui.form = { url: shared, title: '', region: last, area: '', continent: '아시아', country: '', kind: '맛집', note: '' };
+    ui.form = { url: shared, title: '', region: last, area: '', sgg: guessUnit(last, ''), continent: '아시아', country: '', kind: '맛집', note: '' };
   } else if (r.name === 'write') {
     const it = r.arg ? findItem(r.arg) : null;
     const rec = it && it.record;
     ui.form = {
-      title: it ? it.title : '', region: it ? it.region : last, area: it ? it.area || '' : '',
+      title: it ? it.title : '', region: it ? it.region : last, area: it ? it.area || '' : '', sgg: it ? unitKey(it) : guessUnit(last, ''),
       continent: (it && it.continent) || '아시아', country: (it && it.country) || '', kind: it ? it.kind : '여행',
       date: rec ? rec.date : ymd(today()), nights: String(rec ? rec.nights || 0 : 0), line: rec ? rec.line : '',
       photos: rec ? rec.photos.slice() : [], cover: rec ? coverOf(rec) || '' : '', orig: rec ? rec.photos.slice() : [],
@@ -370,8 +409,9 @@ function regionFields(f) {
   const opts = [...SIDO.slice().sort((a, b) => a.localeCompare(b, 'ko')), '해외'];
   const sel = `<select name="region" data-rerender>${opts.map((o) => `<option${o === f.region ? ' selected' : ''}>${o}</option>`).join('')}</select>`;
   if (f.region !== '해외') {
-    return `<label class="field"><span>어디 (도시나 동네)</span><input class="input" name="area" value="${esc(f.area)}" maxlength="20" placeholder="예: 안동, 전포동" autocomplete="off"><small data-city-hint>${esc(cityHint(f.area, f.region))}</small></label>
-    <label class="field"><span>지도에 채워질 칸</span>${sel}</label>`;
+    return `<label class="field"><span>어디 (도시나 동네)</span><input class="input" name="area" value="${esc(f.area)}" maxlength="20" placeholder="예: 안동, 전포동" autocomplete="off"><small data-city-hint>${esc(unitHint(f))}</small></label>
+    <label class="field"><span>시·도</span>${sel}</label>
+    <label class="field" data-sgg-field${METRO.includes(f.region) ? ' hidden' : ''}><span>시·군 (지도에 채워질 곳)</span><select name="sgg" data-sgg>${sggOptions(f)}</select></label>`;
   }
   return `<label class="field"><span>지역</span>${sel}</label>
   ${f.region === '해외'
@@ -380,10 +420,12 @@ function regionFields(f) {
        <label class="field"><span>도시 (선택)</span><input class="input" name="area" value="${esc(f.area)}" maxlength="20" placeholder="예: 후쿠오카"></label>`
     : `<label class="field"><span>동네 (선택)</span><input class="input" name="area" value="${esc(f.area)}" maxlength="20" placeholder="예: 전포동"></label>`}`;
 }
-function readPlace(f) {
+function readPlace(f, needUnit) {
   const abroad = f.region === '해외';
   if (abroad && !f.country.trim()) return { error: '나라 이름을 적어 주세요.' };
-  return { region: f.region, area: f.area.trim(), continent: abroad ? f.continent : '', country: abroad ? f.country.trim() : '' };
+  const sgg = abroad ? '' : METRO.includes(f.region) ? f.region : (UNIT[f.sgg] && UNIT[f.sgg].s === f.region ? f.sgg : '');
+  if (needUnit && !abroad && !sgg) return { error: '지도에 채울 시·군을 골라 주세요.' };
+  return { region: f.region, area: f.area.trim(), sgg, continent: abroad ? f.continent : '', country: abroad ? f.country.trim() : '' };
 }
 
 /* ---------- 링크 담기 ---------- */
@@ -505,25 +547,38 @@ views.map = () => {
   let body;
   if (scope === '국내') {
     const by = {};
-    done.filter((i) => i.region !== '해외').forEach((i) => { (by[i.region] = by[i.region] || []).push(i); });
-    if (!ui.mapSel) ui.mapSel = Object.keys(by)[0] || '부산';
+    const lost = [];
+    done.filter((i) => i.region !== '해외').forEach((i) => { const k = unitKey(i); if (k) (by[k] = by[k] || []).push(i); else lost.push(i); });
+    const visited = Object.keys(by);
+    if (!UNIT[ui.mapSel]) ui.mapSel = visited[0] || '';
     const sel = ui.mapSel;
-    const tiles = SIDO.map((n) => {
-      const recs = by[n];
-      const cover = recs && recs.find((r) => r.record.photos.length);
-      return `<button class="tile${n === sel ? ' sel' : ''}${recs ? ' done' : ''}" data-act="map-sel" data-arg="${n}" aria-pressed="${n === sel}" aria-label="${n}${recs ? `, 기록 ${recs.length}개` : ', 기록 없음'}">
-        ${cover ? `<img data-photo="${coverOf(cover.record)}" alt=""><span class="nm">${n}</span>` : n}</button>`;
-    }).join('');
+    const z = ui.mapZoom;
+    const covers = visited.map((k) => { const r = by[k].find((x) => x.record.photos.length); return r ? [k, coverOf(r.record)] : null; }).filter(Boolean);
+    const hasCover = new Set(covers.map(([k]) => k));
+    const svg = `<svg viewBox="0 0 ${MAP_VIEW[0]} ${MAP_VIEW[1]}" style="width:${z * 100}%" role="img" aria-label="전국 지도. 다녀온 시·군 ${visited.length}곳">
+      <defs>${covers.map(([k], i) => `<clipPath id="mc${i}"><path d="${UNIT[k].d}" clip-rule="evenodd"/></clipPath>`).join('')}</defs>
+      ${MAP_UNITS.map((u) => `<path class="mu${by[u.k] ? ' v' : ''}" d="${u.d}" fill-rule="evenodd" data-act="map-sel" data-arg="${esc(u.k)}"><title>${esc(u.n)}</title></path>`).join('')}
+      ${covers.map(([k, p], i) => { const [x, y, w, h] = UNIT[k].b; return `<image data-photo="${p}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid slice" clip-path="url(#mc${i})" pointer-events="none"/>`; }).join('')}
+      ${z >= 2 ? MAP_UNITS.filter((u) => !hasCover.has(u.k)).map((u) => `<text class="ml" x="${u.c[0]}" y="${u.c[1]}">${esc(u.n)}</text>`).join('') : ''}
+      ${UNIT[sel] ? `<path class="mo" d="${UNIT[sel].d}"/>` : ''}
+    </svg>`;
     const recs = by[sel] || [];
-    const want = bucketItems().filter((i) => i.region === sel).length;
-    body = `<div class="tiles">${tiles}</div>
-      <div class="sub">17곳 중 <span class="strong">${Object.keys(by).length}곳</span>을 채웠어요</div>
-      <div class="card col" style="gap:6px">
-        <div class="h2">${sel}</div>
-        ${recs.length ? recs.map((r) => `<a class="listlink" href="#/item/${r.id}"><div class="col grow" style="gap:0"><div style="font-weight:600;overflow-wrap:anywhere">${esc(r.title)}</div><div class="sub">${esc(r.area || '')}${r.area ? ' · ' : ''}${tripDates(r.record)}</div></div>${I.svg(I.next, 18)}</a>`).join('')
-          : '<div class="body">아직 기록이 없어요. 다녀오면 대표 사진으로 채워져요.</div>'}
+    const want = sel ? bucketItems().filter((i) => unitKey(i) === sel).length : 0;
+    const u = UNIT[sel];
+    body = `<div class="between">
+        <div class="sub">전국 ${MAP_UNITS.length}곳 중 <span class="strong">${visited.length}곳</span>을 채웠어요</div>
+        <div class="zoom"><button class="iconbtn" data-act="map-zoom" data-arg="-1" aria-label="지도 작게"${z <= 1 ? ' disabled' : ''}>${I.svg('<path d="M5 12h14"/>', 20)}</button><button class="iconbtn" data-act="map-zoom" data-arg="1" aria-label="지도 크게"${z >= 4 ? ' disabled' : ''}>${I.svg(I.plus, 20)}</button></div>
+      </div>
+      <div class="mapwrap${z > 1 ? ' zoomed' : ''}">${svg}</div>
+      <div class="sub">지도의 지역을 누르면 기록이 보여요. 크게 보면 이름이 나와요.</div>
+      ${visited.length ? `<div class="chips">${visited.map((k) => chip(UNIT[k].n, k === sel, 'map-sel', k)).join('')}</div>` : ''}
+      ${u ? `<div class="card col" style="gap:6px">
+        <div class="h2">${esc(u.s === u.n ? u.n : `${u.s} ${u.n}`)}</div>
+        ${recs.length ? recs.map((r) => `<a class="listlink" href="#/item/${r.id}"><div class="col grow" style="gap:0"><div style="font-weight:600;overflow-wrap:anywhere">${esc(r.title)}</div><div class="sub">${tripDates(r.record)}</div></div>${I.svg(I.next, 18)}</a>`).join('')
+          : '<div class="body">아직 기록이 없어요. 다녀오면 이 모양이 대표 사진으로 채워져요.</div>'}
         ${want ? `<div class="sub">가고 싶은 곳 ${want}곳이 버킷리스트에 담겨 있어요</div>` : ''}
-      </div>`;
+      </div>` : '<div class="card"><div class="body">아직 채운 곳이 없어요. 기록을 남기면 그 지역 모양이 대표 사진으로 채워져요.</div></div>'}
+      ${lost.length ? `<div class="note">시·군을 몰라서 지도에 못 넣은 기록이 ${lost.length}개 있어요. 눌러서 "기록 고치기"로 시·군을 골라 주세요.${lost.map((r) => `<a class="listlink" href="#/item/${r.id}"><span class="grow" style="font-weight:600">${esc(r.title)}</span>${I.svg(I.next, 18)}</a>`).join('')}</div>` : ''}`;
   } else {
     const abroad = S().items.filter((i) => i.region === '해외');
     const groups = {};
@@ -703,7 +758,7 @@ const submit = {
     const f = ui.form;
     if (ui.busy) return '사진을 올리는 중이에요. 잠시만 기다려 주세요.';
     if (!f.title.trim()) return '어디 다녀왔는지 적어 주세요.';
-    const place = readPlace(f);
+    const place = readPlace(f, true);
     if (place.error) return place.error;
     if (!f.date) return '다녀온 날을 골라 주세요.';
     if (f.date > ymd(today())) return '다녀온 날이 오늘보다 뒤예요.';
@@ -721,7 +776,7 @@ const submit = {
     lastRegion.set(f.region);
     const gone = (f.orig || []).filter((p) => !f.photos.includes(p));
     if (gone.length) photos.remove(gone).catch(() => {});
-    if (it.region !== '해외') ui.mapSel = it.region;
+    if (it.region !== '해외') { ui.mapSel = unitKey(it); ui.mapScope = '국내'; }
     ui.form = {};
     toast('기록으로 저장했어요');
     go('records');
@@ -746,6 +801,7 @@ const act = {
   'set-kind': (v) => { ui.form.kind = v; render(); },
   'map-scope': (v) => { ui.mapScope = v; render(); },
   'map-sel': (v) => { ui.mapSel = v; render(); },
+  'map-zoom': (v) => { ui.mapZoom = Math.max(1, Math.min(4, ui.mapZoom + Number(v))); ui.mapFocus = true; render(); },
   'travel-scope': (v) => { ui.travelScope = v; render(); },
   'auth-mode': () => { ui.authMode = ui.authMode === 'up' ? 'in' : 'up'; ui.err = ''; ui.info = ''; render(); },
   'space-mode': (v) => { ui.spaceMode = v; ui.err = ''; render(); },
@@ -859,13 +915,24 @@ document.addEventListener('input', (e) => {
     const g = guessSido(el.value);
     const sel = el.form.querySelector('select[name=region]');
     if (g && sel) { ui.form.region = g; sel.value = g; }
+    const k = guessUnit(ui.form.region, el.value);
+    if (k || g) ui.form.sgg = k;
+    // 글자를 치는 중이라 화면을 다시 그리지 않고 필요한 칸만 고친다.
+    const box = el.form.querySelector('[data-sgg-field]');
+    if (box) { box.hidden = METRO.includes(ui.form.region); box.querySelector('select').innerHTML = sggOptions(ui.form); }
     const hint = el.form.querySelector('[data-city-hint]');
-    if (hint) hint.textContent = cityHint(el.value, ui.form.region);
+    if (hint) hint.textContent = unitHint(ui.form);
   }
 });
 document.addEventListener('change', async (e) => {
   const el = e.target;
-  if (el.hasAttribute('data-rerender')) { ui.form[el.name] = el.value; render(); return; }
+  if (el.hasAttribute('data-rerender')) {
+    ui.form[el.name] = el.value;
+    if (el.name === 'region') ui.form.sgg = guessUnit(el.value, ui.form.area || '');
+    render();
+    return;
+  }
+  if (el.hasAttribute('data-sgg')) { ui.form.sgg = el.value; render(); return; }
   if (el.hasAttribute('data-photo-input')) {
     const form = ui.form;
     const files = [...el.files].filter((f) => f.type.startsWith('image/')).slice(0, MAX_PHOTOS - form.photos.length);
