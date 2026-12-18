@@ -1,7 +1,7 @@
-import { store, photos } from './store.js?v=33';
-import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=33';
-import { MAP_VIEW, MAP_UNITS } from './korea.js?v=33';
-import { WORLD_VIEW, WORLD } from './world.js?v=33';
+import { store, photos } from './store.js?v=34';
+import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=34';
+import { MAP_VIEW, MAP_UNITS } from './korea.js?v=34';
+import { WORLD_VIEW, WORLD } from './world.js?v=34';
 
 const $app = document.getElementById('app');
 const S = () => store.state;
@@ -639,7 +639,7 @@ function itemRow(it) {
 views.bucket = () => {
   const all = bucketItems().sort((a, b) => b.createdAt - a.createdAt);
   const f = ui.bucket;
-  const regions = ['전체', ...new Set(all.map(filterRegion))];
+  const regions = ['전체', ...new Set([...all.map(filterRegion).filter((r) => r !== '해외'), '해외'])];
   if (!regions.includes(f.region)) f.region = '전체';
   // 종류가 많아져서, 실제로 담긴 종류만 거르기 칩으로 보여 준다.
   const kinds = ['전체', ...new Set([...KINDS, ...all.map((i) => i.kind)])];
@@ -1033,10 +1033,18 @@ async function lookupLink() {
 }
 
 function regionFields(f) {
-  const opts = [...SIDO.slice().sort((a, b) => a.localeCompare(b, 'ko')), '해외'];
+  const abroad = f.region === '해외';
+  const seg = `<div class="seg" role="group" aria-label="국내 또는 해외">${['국내', '해외'].map((l) => `<button type="button" class="${(l === '해외') === abroad ? 'on' : ''}" data-act="place-scope" data-arg="${l}" aria-pressed="${(l === '해외') === abroad}">${l}</button>`).join('')}</div>`;
+  if (abroad) {
+    return `${seg}
+      <label class="field"><span>나라</span><input class="input" name="country" value="${esc(f.country)}" maxlength="20" placeholder="예: 일본" autocomplete="off"><small>세계 지도에서 이 나라에 색이 칠해져요.</small></label>
+      <label class="field"><span>도시 (선택)</span><input class="input" name="area" value="${esc(f.area)}" maxlength="20" placeholder="예: 후쿠오카" autocomplete="off"></label>
+      <label class="field"><span>대륙</span><select name="continent">${CONTINENTS.map((o) => `<option${o === f.continent ? ' selected' : ''}>${o}</option>`).join('')}</select></label>`;
+  }
+  const opts = SIDO.slice().sort((a, b) => a.localeCompare(b, 'ko'));
   const sel = `<select name="region" data-rerender>${opts.map((o) => `<option${o === f.region ? ' selected' : ''}>${o}</option>`).join('')}</select>`;
   if (f.region !== '해외') {
-    return `<label class="field"><span>어디 (도시나 동네)</span><input class="input" name="area" value="${esc(f.area)}" maxlength="20" placeholder="예: 안동, 전포동" autocomplete="off"><small data-city-hint>${esc(unitHint(f))}</small></label>
+    return `${seg}<label class="field"><span>어디 (도시나 동네)</span><input class="input" name="area" value="${esc(f.area)}" maxlength="20" placeholder="예: 안동, 전포동" autocomplete="off"><small data-city-hint>${esc(unitHint(f))}</small></label>
     <label class="field"><span>시·도</span>${sel}</label>
     <label class="field" data-sgg-field${METRO.includes(f.region) ? ' hidden' : ''}><span>시·군 (지도에 채워질 곳)</span><select name="sgg" data-sgg>${sggOptions(f)}</select></label>`;
   }
@@ -1494,6 +1502,13 @@ const submit = {
 
 const act = {
   'f-region': (v) => { ui.bucket.region = v; render(); },
+  'place-scope': (v) => {
+    const f = ui.form;
+    if ((v === '해외') === (f.region === '해외')) return;
+    if (v === '해외') { f.region = '해외'; f.sgg = ''; }
+    else { const last = lastRegion.get(); f.region = last === '해외' ? '부산' : last; f.sgg = guessUnit(f.region, f.area || ''); }
+    render();
+  },
   'f-kind': (v) => { ui.bucket.kind = v; render(); },
   'set-kind': (v) => { ui.form.kind = v; render(); },
   'map-scope': (v) => { ui.mapScope = v; render(); },
@@ -1767,7 +1782,7 @@ Promise.all([store.init(), bio.check()])
   });
 
 // 새 버전이 올라왔으면 스스로 새로 받는다. (폰은 예전 파일을 10분쯤 기억하기 때문)
-const VER = 33;
+const VER = 34;
 let verAt = 0;
 async function checkVersion() {
   if (Date.now() - verAt < 60000) return;
