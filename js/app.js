@@ -1,5 +1,5 @@
-import { store, photos } from './store.js?v=23';
-import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=23';
+import { store, photos } from './store.js?v=24';
+import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=24';
 import { MAP_VIEW, MAP_UNITS } from './korea.js';
 
 const $app = document.getElementById('app');
@@ -570,12 +570,12 @@ views.home = () => {
     </a>` : ''}
     ${s.alone ? inviteCard() : ''}
     <div class="shortcuts">
-      <a href="#/write"><div class="ic" style="background:#F5E6D8;color:#8A4A12">${I.svg(I.camera, 20)}</div><b>기록하기</b><span>데이트</span></a>
-      <a href="#/add"><div class="ic" style="background:#F8ECD0;color:#7A5A0A">${I.svg(I.plus, 20)}</div><b>링크 담기</b><span>가고 싶은 곳</span></a>
-      <a href="#/map"><div class="ic" style="background:#E3EBF2;color:#2F4E6E">${I.svg(I.map, 20)}</div><b>우리 지도</b><span>다녀온 곳</span></a>
-      <a href="#/bucket"><div class="ic" style="background:#E6EDDF;color:#3E5A2A">${I.svg(I.list, 20)}</div><b>버킷리스트</b><span>전체 보기</span></a>
-      <a href="#/cal"><div class="ic" style="background:#E3E8F5;color:#2F3E6E">${I.svg(I.cal, 20)}</div><b>캘린더</b><span>우리 일정</span></a>
-      <a href="#/memos"><div class="ic" style="background:#F8ECD6;color:#7A5A12">${I.svg(I.memo, 20)}</div><b>메모</b><span>같이 쓰기</span></a>
+      <a href="#/write"><div class="ic g" style="--c:#FF8A65">${I.svg(I.camera, 22, 2.3)}</div><b>기록하기</b><span>데이트</span></a>
+      <a href="#/add"><div class="ic g" style="--c:#F5B437">${I.svg(I.plus, 22, 2.3)}</div><b>링크 담기</b><span>가고 싶은 곳</span></a>
+      <a href="#/map"><div class="ic g" style="--c:#58A6F0">${I.svg(I.map, 22, 2.3)}</div><b>우리 지도</b><span>다녀온 곳</span></a>
+      <a href="#/bucket"><div class="ic g" style="--c:#63C587">${I.svg(I.list, 22, 2.3)}</div><b>버킷리스트</b><span>전체 보기</span></a>
+      <a href="#/cal"><div class="ic g" style="--c:#8C8AF0">${I.svg(I.cal, 22, 2.3)}</div><b>캘린더</b><span>우리 일정</span></a>
+      <a href="#/memos"><div class="ic g" style="--c:#FF7FA5">${I.svg(I.memo, 22, 2.3)}</div><b>메모</b><span>같이 쓰기</span></a>
     </div>
     ${upcomingCard()}
   </div>${nav('home')}`;
@@ -668,8 +668,8 @@ views.cal = () => {
       <div class="row sub" style="gap:12px;font-size:12px"><span class="row" style="gap:4px"><b class="lg e"></b>일정</span><span class="row" style="gap:4px"><b class="lg r"></b>다녀온 기록</span></div>
     </div>
     <div class="h2">${dText(ui.calDay)}</div>
-    ${dayEvs.map((e) => `<a class="item" href="#/event/${e.id}"><div class="badge">${I.svg(I.cal, 20)}</div><div class="col grow" style="gap:2px;min-width:0"><div class="t" style="font-weight:700;overflow-wrap:anywhere">${esc(e.title)}</div><div class="sub">${timeText(e.time)} · ${esc(nameOf(e.by))}</div>${e.note ? `<div class="sub" style="overflow-wrap:anywhere">${esc(e.note)}</div>` : ''}</div></a>`).join('')}
-    ${dayRecs.map((r) => `<a class="item" href="#/item/${r.id}"><div class="badge warm">${I.svg(I.camera, 20)}</div><div class="col grow" style="gap:2px;min-width:0"><div class="t" style="font-weight:700;overflow-wrap:anywhere">${esc(r.title)}</div><div class="sub">다녀온 기록 · 사진 ${r.record.photos.length}장</div></div></a>`).join('')}
+    ${dayEvs.map((e) => `<a class="item" href="#/event/${e.id}"><div class="badge g" style="--c:#8C8AF0">${I.svg(I.cal, 22, 2.3)}</div><div class="col grow" style="gap:2px;min-width:0"><div class="t" style="font-weight:700;overflow-wrap:anywhere">${esc(e.title)}</div><div class="sub">${timeText(e.time)} · ${esc(nameOf(e.by))}</div>${e.note ? `<div class="sub" style="overflow-wrap:anywhere">${esc(e.note)}</div>` : ''}</div></a>`).join('')}
+    ${dayRecs.map((r) => `<a class="item" href="#/item/${r.id}"><div class="badge g" style="--c:#FF8A65">${I.svg(I.camera, 22, 2.3)}</div><div class="col grow" style="gap:2px;min-width:0"><div class="t" style="font-weight:700;overflow-wrap:anywhere">${esc(r.title)}</div><div class="sub">다녀온 기록 · 사진 ${r.record.photos.length}장</div></div></a>`).join('')}
     ${!dayEvs.length && !dayRecs.length ? `<div class="empty"><div class="body">이 날은 일정이 없어요.</div><a class="btn sm" href="#/event/${ui.calDay}">${I.svg(I.plus, 18, 2.2)}일정 추가</a></div>` : ''}
   </div>`;
 };
@@ -694,7 +694,7 @@ views.memos = () => {
   const list = memos();
   return `<div class="scroll">
     ${backBar('같이 쓰는 메모', 'home', `<a class="pill" href="#/memo/new">${I.svg(I.plus, 16, 2.2)}새 메모</a>`)}
-    ${list.length ? list.map((n) => `<a class="item" href="#/memo/${n.id}"><div class="badge warm">${I.svg(I.memo, 20)}</div><div class="col grow" style="gap:2px;min-width:0"><div class="t one" style="font-weight:700">${esc(n.title)}</div>${n.text ? `<div class="sub two">${esc(n.text)}</div>` : ''}<div class="sub" style="font-size:12px">${esc(nameOf(n.updatedBy))} · ${ago(n.updatedAt)}</div></div></a>`).join('')
+    ${list.length ? list.map((n) => `<a class="item" href="#/memo/${n.id}"><div class="badge g" style="--c:#FF7FA5">${I.svg(I.memo, 22, 2.3)}</div><div class="col grow" style="gap:2px;min-width:0"><div class="t one" style="font-weight:700">${esc(n.title)}</div>${n.text ? `<div class="sub two">${esc(n.text)}</div>` : ''}<div class="sub" style="font-size:12px">${esc(nameOf(n.updatedBy))} · ${ago(n.updatedAt)}</div></div></a>`).join('')
       : `<div class="empty"><img src="img/cafe.png" alt=""><div class="h2">아직 메모가 없어요</div><div class="body">장보기 목록, 여행 준비물, 가고 싶은 곳을 둘이 같이 적어 보세요.</div><a class="btn sm" href="#/memo/new">${I.svg(I.plus, 18, 2.2)}첫 메모 쓰기</a></div>`}
   </div>`;
 };
