@@ -1,7 +1,7 @@
-import { store, photos } from './store.js?v=31';
-import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=31';
-import { MAP_VIEW, MAP_UNITS } from './korea.js?v=31';
-import { WORLD_VIEW, WORLD } from './world.js?v=31';
+import { store, photos } from './store.js?v=32';
+import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=32';
+import { MAP_VIEW, MAP_UNITS } from './korea.js?v=32';
+import { WORLD_VIEW, WORLD } from './world.js?v=32';
 
 const $app = document.getElementById('app');
 const S = () => store.state;
@@ -806,7 +806,7 @@ function chatHtml() {
     const body = esc(m.text).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
     return `${head}<div class="msg${mine ? ' me' : ''}${m.pending ? ' pending' : ''}">
       ${mine && lastOfMinute ? `<time>${hm(m.at)}</time>` : ''}
-      <div class="mb"><span class="sr">${esc(nameOf(m.by))}: </span><div class="b"${mine && !m.pending ? ` data-mid="${esc(m.id)}" tabindex="0" role="button" aria-label="내 메시지: ${esc(m.text.slice(0, 40))}. 누르면 고치기·지우기"` : ''}>${body}</div>${m.edited ? '<span class="edited">수정됨</span>' : ''}${urls.length ? `<button class="pill" data-act="chat-save" data-arg="${esc(urls[0])}">${I.svg(I.plus, 14, 2.2)}버킷에 담기</button>` : ''}</div>
+      <div class="mb"><span class="sr">${esc(nameOf(m.by))}: </span><div class="b"${!m.pending ? ` data-mid="${esc(m.id)}" tabindex="0" role="button" aria-label="${esc(m.text.slice(0, 40))}. 꾹 누르면 ${mine ? '복사·고치기·지우기' : '복사'}"` : ''}>${body}</div>${m.edited ? '<span class="edited">수정됨</span>' : ''}${urls.length ? `<button class="pill" data-act="chat-save" data-arg="${esc(urls[0])}">${I.svg(I.plus, 14, 2.2)}버킷에 담기</button>` : ''}</div>
       ${!mine && lastOfMinute ? `<time>${hm(m.at)}</time>` : ''}
     </div>`;
   }).join('');
@@ -814,14 +814,16 @@ function chatHtml() {
 // 내 메시지를 누르면 뜨는 창: 고치기 · 지우기
 function msgSheet(id) {
   const m = S().msgs.find((x) => x.id === id);
-  if (!m || m.by !== me()) return;
+  if (!m) return;
+  const mine = m.by === me();
+  buzz(10);
   const el = document.createElement('div');
   el.className = 'sheetwrap';
   el.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="메시지">
     <div class="grab" aria-hidden="true"></div>
     <div class="body msgpeek">${esc(m.text)}</div>
-    <button class="btn light" data-do="edit">고치기</button>
-    <button class="btn dangerbtn" data-do="del">지우기</button>
+    <button class="btn light" data-do="copy">복사</button>
+    ${mine ? '<button class="btn light" data-do="edit">고치기</button><button class="btn dangerbtn" data-do="del">지우기</button>' : ''}
     <button class="btn light" data-do="no">닫기</button>
   </div>`;
   const close = () => {
@@ -843,6 +845,10 @@ function msgSheet(id) {
     if (e.target !== el && !b) return;
     close();
     if (!b) return;
+    if (b.dataset.do === 'copy') {
+      try { await navigator.clipboard.writeText(m.text); toast('복사했어요'); }
+      catch { toast('복사하지 못했어요'); }
+    }
     if (b.dataset.do === 'edit') chatEdit(id);
     if (b.dataset.do === 'del') {
       if (!(await ask({ title: '이 메시지를 지울까요?', body: '상대 화면에서도 사라지고, 되돌릴 수 없어요.', ok: '지우기', danger: true }))) return;
@@ -853,7 +859,7 @@ function msgSheet(id) {
   document.addEventListener('keydown', onKey);
   document.body.appendChild(el);
   requestAnimationFrame(() => el.classList.add('show'));
-  el.querySelector('[data-do=edit]').focus();
+  el.querySelector('[data-do=copy]').focus();
 }
 // 입력 칸을 '고치는 중' 상태로 바꾸거나(아이디), 되돌린다(null).
 function chatEdit(id) {
@@ -871,9 +877,25 @@ function chatEdit(id) {
 }
 document.addEventListener('click', (e) => {
   if (e.target.closest('[data-edit-cancel]')) { chatEdit(null); return; }
-  if (e.target.closest('a')) return;
-  const b = e.target.closest('.b[data-mid]');
-  if (b) msgSheet(b.dataset.mid);
+  if (holdFired && e.target.closest('.b[data-mid]')) { e.preventDefault(); holdFired = false; } // 꾹 누른 뒤 손을 뗄 때 링크가 열리지 않게
+});
+// 말풍선을 꾹 누르면(0.45초) 창이 뜬다.
+let holdTimer = 0, holdFired = false, holdX = 0, holdY = 0;
+const holdStop = () => { clearTimeout(holdTimer); holdTimer = 0; };
+document.addEventListener('pointerdown', (e) => {
+  const b = e.target.closest && e.target.closest('.b[data-mid]');
+  holdStop(); holdFired = false;
+  if (!b || document.querySelector('.sheetwrap')) return;
+  holdX = e.clientX; holdY = e.clientY;
+  holdTimer = setTimeout(() => { holdTimer = 0; holdFired = true; msgSheet(b.dataset.mid); }, 450);
+});
+document.addEventListener('pointermove', (e) => { if (holdTimer && Math.hypot(e.clientX - holdX, e.clientY - holdY) > 10) holdStop(); });
+['pointerup', 'pointercancel', 'scroll'].forEach((t) => document.addEventListener(t, holdStop, true));
+document.addEventListener('contextmenu', (e) => {
+  const b = e.target.closest && e.target.closest('.b[data-mid]');
+  if (!b) return;
+  e.preventDefault(); // 폰 기본 메뉴 대신 우리 창
+  if (!holdFired && !document.querySelector('.sheetwrap')) { holdStop(); holdFired = true; msgSheet(b.dataset.mid); }
 });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -1744,7 +1766,7 @@ Promise.all([store.init(), bio.check()])
   });
 
 // 새 버전이 올라왔으면 스스로 새로 받는다. (폰은 예전 파일을 10분쯤 기억하기 때문)
-const VER = 31;
+const VER = 32;
 let verAt = 0;
 async function checkVersion() {
   if (Date.now() - verAt < 60000) return;
