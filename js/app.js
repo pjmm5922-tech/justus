@@ -1,7 +1,7 @@
-import { store, photos } from './store.js?v=32';
-import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=32';
-import { MAP_VIEW, MAP_UNITS } from './korea.js?v=32';
-import { WORLD_VIEW, WORLD } from './world.js?v=32';
+import { store, photos } from './store.js?v=33';
+import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=33';
+import { MAP_VIEW, MAP_UNITS } from './korea.js?v=33';
+import { WORLD_VIEW, WORLD } from './world.js?v=33';
 
 const $app = document.getElementById('app');
 const S = () => store.state;
@@ -924,6 +924,7 @@ views.chat = () => `<div class="scroll chat">
       <div class="col" style="gap:2px"><div class="brand">우리의기록</div><h1 class="h1">대화</h1></div>
       <span class="pill">${I.svg(I.lock, 16)}둘만 보는 방</span>
     </div>
+    ${push.on ? '' : `<div class="pushask">${push.denied ? '<span>폰 설정에서 이 앱의 알림이 막혀 있어요. 풀어야 새 메시지 알림이 와요.</span>' : push.can ? '<span>알림이 꺼져 있어요. 켜야 새 메시지를 알려 드려요.</span><button class="pill" data-act="push-on">알림 켜기</button>' : '<span>이 화면에서는 알림을 켤 수 없어요. 아이폰은 사파리 공유 버튼 → 홈 화면에 추가로 설치한 앱에서 켜 주세요.</span>'}</div>`}
     <div id="chatlist" role="log" aria-label="대화 내용">${chatHtml()}</div>
   </div>
   <form data-form="chat" class="chatbar" novalidate>
@@ -1537,7 +1538,7 @@ const act = {
   'push-on': async () => {
     try { await push.enable(); toast('알림을 켰어요'); }
     catch (e) {
-      toast(e && e.message === 'URI_PUSH_DENIED' ? '알림 허용을 눌러야 켤 수 있어요' : '알림을 켜지 못했어요. 보관소에 알림 기능이 올라가 있는지 확인해 주세요');
+      toast(e && e.message === 'URI_PUSH_DENIED' ? '알림 허용을 눌러야 켤 수 있어요' : '알림을 켜지 못했어요 (' + String((e && (e.name + ': ' + e.message)) || e).slice(0, 80) + ')');
     }
     render();
   },
@@ -1766,7 +1767,7 @@ Promise.all([store.init(), bio.check()])
   });
 
 // 새 버전이 올라왔으면 스스로 새로 받는다. (폰은 예전 파일을 10분쯤 기억하기 때문)
-const VER = 32;
+const VER = 33;
 let verAt = 0;
 async function checkVersion() {
   if (Date.now() - verAt < 60000) return;
