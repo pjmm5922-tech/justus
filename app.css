@@ -489,3 +489,6 @@ body { background: #EFECE6; }
 
 .pushask { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 16px; background: #fff; font-size: 13px; line-height: 1.45; color: var(--sub); }
 .pushask .pill { flex: none; background: var(--primary); color: #fff; }
+
+.draftbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--tile); font-size: 13px; color: var(--sub); }
+.draftbar .pill { flex: none; height: 32px; font-size: 12px; }

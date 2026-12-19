@@ -1,7 +1,7 @@
-import { store, photos } from './store.js?v=36';
-import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=36';
-import { MAP_VIEW, MAP_UNITS } from './korea.js?v=36';
-import { WORLD_VIEW, WORLD } from './world.js?v=36';
+import { store, photos } from './store.js?v=37';
+import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=37';
+import { MAP_VIEW, MAP_UNITS } from './korea.js?v=37';
+import { WORLD_VIEW, WORLD } from './world.js?v=37';
 
 const $app = document.getElementById('app');
 const S = () => store.state;
@@ -303,6 +303,7 @@ function render() {
   const keepMap = mw && $app.dataset.view === r.name ? [mw.scrollLeft, mw.scrollTop] : null;
   $app.innerHTML = `<div class="screen${entering ? ' enter-' + entering : ''}">${html}</div>`;
   $app.dataset.view = r.name;
+  draftSave();
   const sc2 = $app.querySelector('.scroll');
   if (sc2) sc2.scrollTop = keep;
   if (sc2 && r.name === 'chat' && store.user && S().settings) { if (stick) sc2.scrollTop = sc2.scrollHeight; markSeen(); }
@@ -464,13 +465,57 @@ function viewPhotos(ids, index) {
   el.querySelector('[data-close]').focus();
 }
 
+// 쓰다 만 글을 폰에 적어 두었다가, 같은 화면을 다시 열면 불러온다. (저장하거나 버리면 지운다)
+const DRAFT = 'uri.draft';
+const DRAFT_ON = ['add', 'write', 'memo', 'event'];
+const draft = { key: '', base: '', timer: 0, restored: false, shared: false };
+const draftKeyOf = (r) => (r.name === 'event' && !String(r.arg || '').startsWith('cal-') ? 'event/new' : `${r.name}/${r.arg || ''}`);
+function draftSave() {
+  if (!draft.key) return;
+  clearTimeout(draft.timer);
+  draft.timer = setTimeout(() => {
+    if (!draft.key || !store.user || draftKeyOf(route()) !== draft.key) return;
+    try {
+      const now = JSON.stringify(ui.form);
+      if (now === draft.base) return; // 아직 아무것도 안 썼다
+      localStorage.setItem(DRAFT, JSON.stringify({ uid: store.user.id, key: draft.key, at: Date.now(), form: ui.form }));
+    } catch { /* 저장 공간이 없으면 건너뛴다 */ }
+  }, 400);
+}
+function draftClear() {
+  clearTimeout(draft.timer);
+  draft.key = ''; draft.restored = false;
+  localStorage.removeItem(DRAFT);
+}
+function draftLoad(r) {
+  clearTimeout(draft.timer);
+  draft.key = ''; draft.restored = false;
+  if (!store.user || !S().settings || !DRAFT_ON.includes(r.name)) return;
+  draft.key = draftKeyOf(r);
+  draft.base = JSON.stringify(ui.form);
+  if (draft.shared) return; // 방금 공유로 넘어온 링크가 먼저다
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFT) || 'null');
+    if (!d || d.uid !== store.user.id || d.key !== draft.key || Date.now() - d.at > 14 * 86400000 || !d.form) return;
+    ui.form = { ...ui.form, ...d.form };
+    draft.restored = true;
+  } catch { /* 깨진 내용이면 무시 */ }
+}
+const draftBar = () => (draft.restored ? '<div class="draftbar"><span>쓰던 글을 불러왔어요.</span><button type="button" class="pill" data-act="draft-drop">새로 쓰기</button></div>' : '');
+
 function initForm(r) {
+  draft.shared = false;
+  initFormInner(r);
+  draftLoad(r);
+}
+function initFormInner(r) {
   const s = store.user ? S().settings : null;
   const last = lastRegion.get();
   if (!s) {
     ui.form = { ...ui.form };
   } else if (r.name === 'add') {
     const shared = sessionStorage.getItem('uri.share') || '';
+    draft.shared = !!shared;
     sessionStorage.removeItem('uri.share');
     const sharedText = shared ? sessionStorage.getItem('uri.shareText') || '' : '';
     sessionStorage.removeItem('uri.shareText');
@@ -749,6 +794,7 @@ views.event = (arg) => {
   const f = ui.form;
   return `<div class="scroll">
     ${backBar(it ? '일정 고치기' : '일정 추가', 'cal')}
+    ${draftBar()}
     <form data-form="event" data-id="${it ? it.id : ''}" class="col" style="gap:14px" novalidate>
       <label class="field"><span>무슨 일정</span><input class="input" name="title" value="${esc(f.title)}" maxlength="40" placeholder="예: 안동 여행, 300일" autocomplete="off"></label>
       <label class="field"><span>날짜</span><input class="input" type="date" name="date" value="${esc(f.date)}"></label>
@@ -774,6 +820,7 @@ views.memo = (arg) => {
   const f = ui.form;
   return `<div class="scroll">
     ${backBar(it ? '메모' : '새 메모', 'memos')}
+    ${draftBar()}
     <form data-form="memo" data-id="${it ? it.id : ''}" class="col" style="gap:14px" novalidate>
       <label class="field"><span>제목</span><input class="input" name="title" value="${esc(f.title)}" maxlength="40" placeholder="예: 제주 여행 준비물" autocomplete="off"></label>
       <label class="field"><span>내용</span><textarea name="text" maxlength="5000" style="min-height:260px" placeholder="둘 다 고칠 수 있어요">${esc(f.text)}</textarea>
@@ -1073,6 +1120,7 @@ views.add = (id) => {
   const src = f.url.trim() ? sourceOf(cleanUrl(f.url) || '') : '';
   return `<div class="scroll">
     ${backBar(editing ? '가고 싶은 곳 고치기' : '링크 담기', editing ? 'item/' + editing.id : 'bucket')}
+    ${draftBar()}
     <form data-form="add" data-id="${editing ? editing.id : ''}" class="col" style="gap:14px" novalidate>
       <label class="field"><span>링크 (선택)</span>
         <div class="row"><input class="input grow" name="url" inputmode="url" value="${esc(f.url)}" placeholder="인스타·틱톡 링크 붙여넣기" autocomplete="off">
@@ -1138,6 +1186,7 @@ views.write = (id) => {
   const cover = f.photos.includes(f.cover) ? f.cover : f.photos[0];
   return `<div class="scroll">
     ${backBar(editing ? '기록 고치기' : '다녀온 기록 남기기', it ? 'item/' + it.id : 'home')}
+    ${draftBar()}
     <form data-form="write" data-id="${it ? it.id : ''}" class="col" style="gap:14px" novalidate>
       <div class="seg" role="group" aria-label="기록 종류">${[['', '여행·나들이'], ['1', '소소한 데이트']].map(([v, l]) => `<button type="button" class="${!!v === !!f.casual ? 'on' : ''}" data-act="rec-mode" data-arg="${v}" aria-pressed="${!!v === !!f.casual}">${l}</button>`).join('')}</div>
       ${f.casual ? `<small class="sub" style="margin-top:-6px">밥 먹고 카페 간 날처럼 가볍게 남겨요. 지도에는 표시하지 않아요.</small>
@@ -1527,6 +1576,16 @@ const act = {
   },
   'f-kind': (v) => { ui.bucket.kind = v; render(); },
   'set-kind': (v) => { ui.form.kind = v; render(); },
+  'draft-drop': () => {
+    const f = ui.form;
+    const extra = (f.photos || []).filter((p) => !(f.orig || []).includes(p));
+    if (extra.length) photos.remove(extra).catch(() => {});
+    draftClear();
+    ui.err = '';
+    initForm(route());
+    render();
+    toast('새로 쓸 수 있게 비웠어요');
+  },
   'map-scope': (v) => { ui.mapScope = v; render(); },
   'map-sel': (v) => { ui.mapSel = v; render(); },
   'cal-day': (d) => { ui.calDay = d; render(); },
@@ -1583,7 +1642,7 @@ const act = {
     if (push.on) await push.disable().catch(() => {}); // 로그아웃한 폰에는 알림이 가지 않게
     await store.signOut();
     bio.disable();
-    ui.form = {}; ui.err = ''; ui.authMode = 'in'; lastKey = '';
+    ui.form = {}; ui.err = ''; ui.authMode = 'in'; lastKey = ''; draftClear();
     ui.info = '비밀번호로 로그인한 뒤 설정에서 잠금을 다시 켤 수 있어요.';
     go('home');
   },
@@ -1655,7 +1714,7 @@ const act = {
     if (push.on) await push.disable().catch(() => {}); // 로그아웃한 폰에는 알림이 가지 않게
     await store.signOut();
     bio.disable();
-    ui.form = {}; ui.err = ''; ui.info = ''; ui.authMode = 'in'; lastKey = '';
+    ui.form = {}; ui.err = ''; ui.info = ''; ui.authMode = 'in'; lastKey = ''; draftClear();
     go('home');
   },
   wipe: async () => {
@@ -1692,7 +1751,7 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('input', (e) => {
   const el = e.target;
-  if (el.name && el.type !== 'file' && el.type !== 'password') ui.form[el.name] = el.value;
+  if (el.name && el.type !== 'file' && el.type !== 'password') { ui.form[el.name] = el.value; draftSave(); }
   if (el.name === 'area' && ui.form.region !== '해외' && !ui.form.casual && el.form) {
     const g = guessSido(el.value);
     const sel = el.form.querySelector('select[name=region]');
@@ -1749,6 +1808,7 @@ document.addEventListener('submit', async (e) => {
   catch (ex) { err = friendly(ex); }
   sending = false;
   if (btn && btn.isConnected) { btn.classList.remove('busy'); btn.removeAttribute('aria-busy'); }
+  if (typeof err !== 'string' && DRAFT_ON.includes(form.dataset.form)) draftClear();
   if (typeof err === 'string') {
     ui.err = err;
     render();
@@ -1801,7 +1861,7 @@ Promise.all([store.init(), bio.check()])
   });
 
 // 새 버전이 올라왔으면 스스로 새로 받는다. (폰은 예전 파일을 10분쯤 기억하기 때문)
-const VER = 36;
+const VER = 37;
 let verAt = 0;
 async function checkVersion() {
   if (Date.now() - verAt < 60000) return;
