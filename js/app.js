@@ -1,7 +1,7 @@
-import { store, photos } from './store.js?v=35';
-import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=35';
-import { MAP_VIEW, MAP_UNITS } from './korea.js?v=35';
-import { WORLD_VIEW, WORLD } from './world.js?v=35';
+import { store, photos } from './store.js?v=36';
+import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=36';
+import { MAP_VIEW, MAP_UNITS } from './korea.js?v=36';
+import { WORLD_VIEW, WORLD } from './world.js?v=36';
 
 const $app = document.getElementById('app');
 const S = () => store.state;
@@ -472,11 +472,14 @@ function initForm(r) {
   } else if (r.name === 'add') {
     const shared = sessionStorage.getItem('uri.share') || '';
     sessionStorage.removeItem('uri.share');
+    const sharedText = shared ? sessionStorage.getItem('uri.shareText') || '' : '';
+    sessionStorage.removeItem('uri.shareText');
     const it = r.arg ? findItem(r.arg) : null;
     ui.form = it
       ? { url: it.url || '', title: it.title, region: it.region, area: it.area || '', sgg: unitKey(it), continent: it.continent || '아시아', country: it.country || '', kind: it.kind, note: it.note || '', info: '' }
-      : { url: shared, title: '', region: last, area: '', sgg: guessUnit(last, ''), continent: '아시아', country: '', kind: '맛집', note: '', info: '' };
+      : { url: shared, title: '', region: last, area: '', sgg: guessUnit(last, ''), continent: '아시아', country: '', kind: '맛집', note: '', info: sharedText };
     ui.linkNote = '';
+    if (!it && sharedText) { const got = fillFromInfo(sharedText); if (got.length) setTimeout(() => toast(`같이 온 글에서 ${got.join('·')} 칸을 채웠어요`), 400); }
     if (!it && shared) setTimeout(lookupLink, 0);
   } else if (r.name === 'event') {
     const it = r.arg.startsWith('cal-') ? findItem(r.arg) : null;
@@ -1780,6 +1783,9 @@ document.addEventListener('visibilitychange', () => {
   const shared = cleanUrl(q.get('url') || '') || cleanUrl(q.get('text') || '');
   if (shared) {
     sessionStorage.setItem('uri.share', shared);
+    // 같이 넘어온 글(영상 설명 등)도 받아 둔다. 링크만 들어 있으면 버린다.
+    const words = [q.get('title') || '', q.get('text') || ''].join('\n').replace(/https?:\/\/\S+/g, '').trim().slice(0, 2000);
+    if (words.length > 3) sessionStorage.setItem('uri.shareText', words); else sessionStorage.removeItem('uri.shareText');
     history.replaceState(null, '', location.pathname + '#/add');
   }
 })();
@@ -1795,7 +1801,7 @@ Promise.all([store.init(), bio.check()])
   });
 
 // 새 버전이 올라왔으면 스스로 새로 받는다. (폰은 예전 파일을 10분쯤 기억하기 때문)
-const VER = 35;
+const VER = 36;
 let verAt = 0;
 async function checkVersion() {
   if (Date.now() - verAt < 60000) return;
