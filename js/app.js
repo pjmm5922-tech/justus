@@ -1,7 +1,7 @@
-import { store, photos } from './store.js?v=34';
-import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=34';
-import { MAP_VIEW, MAP_UNITS } from './korea.js?v=34';
-import { WORLD_VIEW, WORLD } from './world.js?v=34';
+import { store, photos } from './store.js?v=35';
+import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=35';
+import { MAP_VIEW, MAP_UNITS } from './korea.js?v=35';
+import { WORLD_VIEW, WORLD } from './world.js?v=35';
 
 const $app = document.getElementById('app');
 const S = () => store.state;
@@ -87,7 +87,7 @@ function guessUnit(sido, text) {
   return direct ? direct.k : '';
 }
 function unitKey(it) {
-  if (it.region === '해외') return '';
+  if (it.region === '해외' || it.casual) return '';
   if (METRO.includes(it.region)) return it.region;
   if (it.sgg && UNIT[it.sgg] && UNIT[it.sgg].s === it.region) return it.sgg;
   // 고른 시·도 안에서 못 찾으면, 적어 둔 도시 이름으로 전국에서 찾는다. (예: 경북으로 골랐지만 "여수"라고 적은 기록)
@@ -492,7 +492,7 @@ function initForm(r) {
       title: it ? it.title : '', region: it ? it.region : last, area: it ? it.area || '' : '', sgg: it ? unitKey(it) : guessUnit(last, ''),
       continent: (it && it.continent) || '아시아', country: (it && it.country) || '', kind: it ? it.kind : '여행',
       date: rec ? rec.date : ymd(today()), nights: String(rec ? rec.nights || 0 : 0), line: rec ? rec.line : '',
-      photos: rec ? rec.photos.slice() : [], cover: rec ? coverOf(rec) || '' : '', orig: rec ? rec.photos.slice() : [],
+      photos: rec ? rec.photos.slice() : [], cover: rec ? coverOf(rec) || '' : '', orig: rec ? rec.photos.slice() : [], casual: !!(it && it.casual),
     };
   } else if (r.name === 'item') {
     ui.form = { comment: '' };
@@ -1136,20 +1136,25 @@ views.write = (id) => {
   return `<div class="scroll">
     ${backBar(editing ? '기록 고치기' : '다녀온 기록 남기기', it ? 'item/' + it.id : 'home')}
     <form data-form="write" data-id="${it ? it.id : ''}" class="col" style="gap:14px" novalidate>
+      <div class="seg" role="group" aria-label="기록 종류">${[['', '여행·나들이'], ['1', '소소한 데이트']].map(([v, l]) => `<button type="button" class="${!!v === !!f.casual ? 'on' : ''}" data-act="rec-mode" data-arg="${v}" aria-pressed="${!!v === !!f.casual}">${l}</button>`).join('')}</div>
+      ${f.casual ? `<small class="sub" style="margin-top:-6px">밥 먹고 카페 간 날처럼 가볍게 남겨요. 지도에는 표시하지 않아요.</small>
+      <label class="field"><span>지역</span><input class="input" name="area" value="${esc(f.area)}" maxlength="20" placeholder="예: 서면, 전포동" autocomplete="off"></label>
+      <label class="field"><span>장소</span><input class="input" name="title" value="${esc(f.title)}" maxlength="40" placeholder="예: 유진찜닭" autocomplete="off"></label>
+      <label class="field"><span>날짜</span><input class="input" type="date" name="date" value="${esc(f.date)}" max="${ymd(today())}"></label>` : `
       <label class="field"><span>어디 다녀왔나요?</span><input class="input" name="title" value="${esc(f.title)}" maxlength="40" placeholder="예: 안동 하회마을" autocomplete="off"></label>
       ${regionFields(f)}
       <div class="field"><span>종류</span><div class="chips">${KINDS.map((k) => chip(k, k === f.kind, 'set-kind')).join('')}</div></div>
-      <label class="field"><span>다녀온 날 (첫날)</span><input class="input" type="date" name="date" value="${esc(f.date)}" max="${ymd(today())}"></label>
-      <label class="field"><span>몇 박 며칠</span><select name="nights">${Array.from({ length: 15 }, (_, n) => `<option value="${n}"${String(n) === String(f.nights) ? ' selected' : ''}>${n ? `${n}박 ${n + 1}일` : '당일'}</option>`).join('')}</select></label>
+      <label class="field"><span>다녀온 날 (첫날)</span><input class="input" type="date" name="date" value="${esc(f.date)}" max="${ymd(today())}"></label>`}
+      <label class="field"${f.casual ? ' hidden' : ''}><span>몇 박 며칠</span><select name="nights">${Array.from({ length: 15 }, (_, n) => `<option value="${n}"${String(n) === String(f.nights) ? ' selected' : ''}>${n ? `${n}박 ${n + 1}일` : '당일'}</option>`).join('')}</select></label>
       <div class="field"><span>사진 (${f.photos.length}/${MAX_PHOTOS}장)</span>
         <div class="photos">
           ${f.photos.map((p, i) => `<div class="thumb${p === cover ? ' cover' : ''}"><button type="button" class="pick" data-act="set-cover" data-arg="${p}" aria-pressed="${p === cover}" aria-label="사진 ${i + 1}${p === cover ? ' (대표 사진)' : '을 대표 사진으로 정하기'}"><img data-photo="${p}" alt=""></button>${p === cover ? '<span class="covertag">대표</span>' : ''}<button type="button" class="x" data-act="rm-photo" data-arg="${p}" aria-label="사진 ${i + 1} 빼기">${I.svg(I.x, 16, 2.4)}</button></div>`).join('')}
           ${f.photos.length < MAX_PHOTOS ? `<label class="addphoto" style="position:relative">${I.svg(I.plus, 22)}${ui.busy ? `올리는 중 ${esc(ui.busy)}` : '사진 고르기'}<input type="file" accept="image/*" multiple data-photo-input></label>` : ''}
         </div>
-        <small>사진을 누르면 대표 사진으로 정해져요. 함께 찍은 사진으로 골라 보세요. 대표 사진이 우리 지도를 채워요.</small>
+        <small>${f.casual ? '사진을 누르면 대표 사진으로 정해져요.' : '사진을 누르면 대표 사진으로 정해져요. 함께 찍은 사진으로 골라 보세요. 대표 사진이 우리 지도를 채워요.'}</small>
       </div>
       <label class="field"><span>한 줄</span><textarea name="line" maxlength="200" placeholder="그날 어땠는지 한 줄로 남겨요">${esc(f.line)}</textarea></label>
-      <div class="note">저장하면 ${it && !editing ? '버킷리스트에서 데이트 기록으로 옮겨지고, ' : ''}우리 지도에도 채워져요. 사진과 글은 두 사람만 볼 수 있어요.</div>
+      <div class="note">저장하면 ${it && !editing ? '버킷리스트에서 데이트 기록으로 옮겨지고, ' : ''}${f.casual ? '데이트 기록에만 남고 지도에는 표시하지 않아요.' : '우리 지도에도 채워져요.'} 사진과 글은 두 사람만 볼 수 있어요.</div>
       ${ui.err ? `<div class="err" role="alert">${esc(ui.err)}</div>` : ''}
       <button class="btn" type="submit">${editing ? '고친 내용 저장' : '기록으로 저장'}</button>
     </form>
@@ -1187,7 +1192,7 @@ views.records = () => {
 
 /* ---------- 우리 지도 ---------- */
 views.map = () => {
-  const done = doneItems();
+  const done = doneItems().filter((i) => !i.casual); // 소소한 데이트는 지도에 넣지 않는다
   const scope = ui.mapScope;
   let body;
   if (scope === '국내') {
@@ -1461,26 +1466,26 @@ const submit = {
   async write(_, form) {
     const f = ui.form;
     if (ui.busy) return '사진을 올리는 중이에요. 잠시만 기다려 주세요.';
-    if (!f.title.trim()) return '어디 다녀왔는지 적어 주세요.';
-    const place = readPlace(f, true);
+    if (!f.title.trim()) return f.casual ? '장소를 적어 주세요.' : '어디 다녀왔는지 적어 주세요.';
+    const place = f.casual ? { region: '', area: f.area.trim(), sgg: '', continent: '', country: '' } : readPlace(f, true);
     if (place.error) return place.error;
     if (!f.date) return '다녀온 날을 골라 주세요.';
     if (f.date > ymd(today())) return '다녀온 날이 오늘보다 뒤예요.';
     if (!f.photos.length && !f.line.trim()) return '사진이나 한 줄 중 하나는 남겨 주세요.';
     let it = form.dataset.id ? findItem(form.dataset.id) : null;
     if (!it) it = newItem(f, place);
-    const before = { title: it.title, region: it.region, area: it.area, continent: it.continent, country: it.country, kind: it.kind, status: it.status, record: it.record };
-    Object.assign(it, { title: f.title.trim(), ...place, kind: f.kind, status: 'done' });
+    const before = { title: it.title, region: it.region, area: it.area, sgg: it.sgg, continent: it.continent, country: it.country, kind: it.kind, status: it.status, record: it.record, casual: it.casual };
+    Object.assign(it, { title: f.title.trim(), ...place, kind: f.casual ? '데이트' : (f.kind === '데이트' ? '기타' : f.kind), status: 'done', casual: !!f.casual });
     it.record = {
-      date: f.date, nights: Math.max(0, Math.min(14, parseInt(f.nights, 10) || 0)), line: f.line.trim(),
+      date: f.date, nights: f.casual ? 0 : Math.max(0, Math.min(14, parseInt(f.nights, 10) || 0)), line: f.line.trim(),
       photos: f.photos.slice(), cover: f.photos.includes(f.cover) ? f.cover : f.photos[0] || '',
       by: (before.record && before.record.by) || me(),
     };
     try { await store.saveItem(it); } catch (e) { Object.assign(it, before); throw e; }
-    lastRegion.set(f.region);
+    if (!f.casual) lastRegion.set(f.region);
     const gone = (f.orig || []).filter((p) => !f.photos.includes(p));
     if (gone.length) photos.remove(gone).catch(() => {});
-    if (it.region !== '해외') { ui.mapSel = unitKey(it); ui.mapScope = '국내'; }
+    if (!it.casual && it.region !== '해외') { ui.mapSel = unitKey(it); ui.mapScope = '국내'; }
     ping('record', `데이트 기록을 남겼어요: ${it.title}`);
     ui.form = {};
     toast('기록으로 저장했어요');
@@ -1502,6 +1507,14 @@ const submit = {
 
 const act = {
   'f-region': (v) => { ui.bucket.region = v; render(); },
+  'rec-mode': (v) => {
+    const f = ui.form;
+    if (!!v === !!f.casual) return;
+    f.casual = !!v;
+    if (!v && (!f.region || f.region === '')) { const last = lastRegion.get(); f.region = last === '해외' ? '부산' : last; f.sgg = guessUnit(f.region, f.area || ''); }
+    ui.err = '';
+    render();
+  },
   'place-scope': (v) => {
     const f = ui.form;
     if ((v === '해외') === (f.region === '해외')) return;
@@ -1677,7 +1690,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('input', (e) => {
   const el = e.target;
   if (el.name && el.type !== 'file' && el.type !== 'password') ui.form[el.name] = el.value;
-  if (el.name === 'area' && ui.form.region !== '해외' && el.form) {
+  if (el.name === 'area' && ui.form.region !== '해외' && !ui.form.casual && el.form) {
     const g = guessSido(el.value);
     const sel = el.form.querySelector('select[name=region]');
     if (g && sel) { ui.form.region = g; sel.value = g; }
@@ -1782,7 +1795,7 @@ Promise.all([store.init(), bio.check()])
   });
 
 // 새 버전이 올라왔으면 스스로 새로 받는다. (폰은 예전 파일을 10분쯤 기억하기 때문)
-const VER = 34;
+const VER = 35;
 let verAt = 0;
 async function checkVersion() {
   if (Date.now() - verAt < 60000) return;
