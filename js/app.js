@@ -1,7 +1,7 @@
-import { store, photos } from './store.js?v=39';
-import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=39';
-import { MAP_VIEW, MAP_UNITS } from './korea.js?v=39';
-import { WORLD_VIEW, WORLD } from './world.js?v=39';
+import { store, photos } from './store.js?v=40';
+import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=40';
+import { MAP_VIEW, MAP_UNITS } from './korea.js?v=40';
+import { WORLD_VIEW, WORLD } from './world.js?v=40';
 
 const $app = document.getElementById('app');
 const S = () => store.state;
@@ -229,10 +229,10 @@ const push = {
 };
 // 상대방 폰에 알림을 보낸다. 실패해도 저장에는 영향이 없게 조용히 넘긴다.
 // 잠금 화면에서 옆 사람이 볼 수 있으니 글 내용은 아예 보내지 않는다.
-const PING = { chat: '새 메시지가 왔어요', bucket: '버킷리스트에 새로 담았어요', event: '새 일정이 생겼어요', memo: '새 메모가 있어요', record: '새 데이트 기록이 있어요' };
+const PING = '새 알림이 있어요!';
 function ping(kind) {
   if (!S().settings || S().settings.alone) return;
-  store.fn('send', { kind, text: PING[kind] }).catch(() => {});
+  store.fn('send', { kind, text: PING }).catch(() => {});
 }
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('message', (e) => {
@@ -1920,7 +1920,7 @@ Promise.all([store.init(), bio.check()])
   });
 
 // 새 버전이 올라왔으면 스스로 새로 받는다. (폰은 예전 파일을 10분쯤 기억하기 때문)
-const VER = 39;
+const VER = 40;
 let verAt = 0;
 async function checkVersion() {
   if (Date.now() - verAt < 60000) return;
