@@ -2,12 +2,13 @@
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 
+// 프라이버시: 무엇이 오든 이름과 글 내용은 띄우지 않고 정해진 문구만 보여 준다.
+const TEXT = { chat: '새 메시지가 왔어요', bucket: '버킷리스트에 새로 담았어요', event: '새 일정이 생겼어요', memo: '새 메모가 있어요', record: '새 데이트 기록이 있어요' };
 self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { /* 내용이 깨져도 알림은 띄운다 */ }
-  const title = typeof d.title === 'string' && d.title ? d.title : '우리의기록';
-  e.waitUntil(self.registration.showNotification(title, {
-    body: typeof d.body === 'string' ? d.body : '새 소식이 있어요',
+  e.waitUntil(self.registration.showNotification('우리의기록', {
+    body: TEXT[d.tag] || '새 소식이 있어요',
     icon: 'img/icon-192.png',
     badge: 'img/icon-192.png',
     tag: typeof d.tag === 'string' ? d.tag : 'uri',

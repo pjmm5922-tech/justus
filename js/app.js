@@ -1,7 +1,7 @@
-import { store, photos } from './store.js?v=38';
-import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=38';
-import { MAP_VIEW, MAP_UNITS } from './korea.js?v=38';
-import { WORLD_VIEW, WORLD } from './world.js?v=38';
+import { store, photos } from './store.js?v=39';
+import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=39';
+import { MAP_VIEW, MAP_UNITS } from './korea.js?v=39';
+import { WORLD_VIEW, WORLD } from './world.js?v=39';
 
 const $app = document.getElementById('app');
 const S = () => store.state;
@@ -228,9 +228,11 @@ const push = {
   },
 };
 // 상대방 폰에 알림을 보낸다. 실패해도 저장에는 영향이 없게 조용히 넘긴다.
-function ping(kind, text) {
+// 잠금 화면에서 옆 사람이 볼 수 있으니 글 내용은 아예 보내지 않는다.
+const PING = { chat: '새 메시지가 왔어요', bucket: '버킷리스트에 새로 담았어요', event: '새 일정이 생겼어요', memo: '새 메모가 있어요', record: '새 데이트 기록이 있어요' };
+function ping(kind) {
   if (!S().settings || S().settings.alone) return;
-  store.fn('send', { kind, text: String(text).slice(0, 120) }).catch(() => {});
+  store.fn('send', { kind, text: PING[kind] }).catch(() => {});
 }
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('message', (e) => {
@@ -1401,7 +1403,7 @@ views.settings = () => {
     </div>
     <div class="card col" style="gap:8px">
       <div class="h2">알림</div>
-      <div class="body">${push.on ? '켜져 있어요. 애인이 메시지를 보내거나 일정·기록을 남기면 이 폰에 알림이 와요.' : '켜 두면 앱을 닫아도 새 메시지와 일정·기록 소식이 알림으로 와요. 폰마다 따로 켜요.'}</div>
+      <div class="body">${push.on ? '켜져 있어요. 애인이 메시지를 보내거나 일정·기록을 남기면 이 폰에 알림이 와요. 알림에는 글 내용이 보이지 않아요.' : '켜 두면 앱을 닫아도 새 메시지와 일정·기록 소식이 알림으로 와요. 폰마다 따로 켜요.'}</div>
       ${push.on ? '<button class="btn sm light" data-act="push-off" style="align-self:flex-start">알림 끄기</button>'
         : push.denied ? '<div class="sub">이 폰에서 알림이 막혀 있어요. 폰 설정에서 이 앱(또는 브라우저)의 알림을 허용한 뒤 다시 눌러 주세요.</div>'
         : push.can ? '<button class="btn sm" data-act="push-on" style="align-self:flex-start">알림 켜기</button>'
@@ -1496,7 +1498,7 @@ const submit = {
     await store.saveItem(newItem(f, place, { url, note: f.note.trim() }));
     lastRegion.set(f.region);
     ui.bucket = { region: '전체', kind: '전체' };
-    ping('bucket', `버킷리스트에 담았어요: ${f.title.trim()}`);
+    ping('bucket');
     toast('버킷리스트에 담았어요');
     go('bucket');
   },
@@ -1512,7 +1514,7 @@ const submit = {
       try { await store.saveItem(old); } catch (e) { Object.assign(old, before); throw e; }
     } else {
       await store.saveItem({ id: 'cal-' + store.id(), type: 'event', ...patch, by: me(), createdAt: Date.now() });
-      ping('event', `일정을 추가했어요: ${dText(patch.date)} ${patch.title}`);
+      ping('event');
     }
     ui.calDay = f.date;
     ui.calMonth = f.date.slice(0, 7);
@@ -1532,7 +1534,7 @@ const submit = {
       try { await store.saveItem(old); } catch (e) { Object.assign(old, before); throw e; }
     } else {
       await store.saveItem({ id: 'memo-' + store.id(), type: 'memo', ...patch, by: me() });
-      ping('memo', `메모를 썼어요: ${title}`);
+      ping('memo');
     }
     toast('메모를 저장했어요');
     go('memos');
@@ -1555,7 +1557,7 @@ const submit = {
     drawChat(true);
     input.focus();
     try { await p; } catch (e) { input.value = text; drawChat(); throw e; }
-    ping('chat', text);
+    ping('chat');
     drawChat();
   },
   async comment() {
@@ -1595,7 +1597,7 @@ const submit = {
     const gone = (f.orig || []).filter((p) => !f.photos.includes(p));
     if (gone.length) photos.remove(gone).catch(() => {});
     if (!it.casual && it.region !== '해외') { ui.mapSel = unitKey(it); ui.mapScope = '국내'; }
-    ping('record', `데이트 기록을 남겼어요: ${it.title}`);
+    ping('record');
     ui.form = {};
     toast('기록으로 저장했어요');
     go('records');
@@ -1918,7 +1920,7 @@ Promise.all([store.init(), bio.check()])
   });
 
 // 새 버전이 올라왔으면 스스로 새로 받는다. (폰은 예전 파일을 10분쯤 기억하기 때문)
-const VER = 38;
+const VER = 39;
 let verAt = 0;
 async function checkVersion() {
   if (Date.now() - verAt < 60000) return;
