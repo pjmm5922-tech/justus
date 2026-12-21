@@ -340,10 +340,10 @@ img[data-photo].ld { opacity: 0; }
 
 /* 대화 */
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.screen:has(.nav) .scroll.chat { padding-bottom: calc(172px + env(safe-area-inset-bottom)); }
 #chatlist { display: flex; flex-direction: column; gap: 6px; }
 .day { align-self: center; margin: 8px 0 4px; padding: 4px 12px; border-radius: 12px; background: var(--tile); color: var(--sub); font-size: 12px; }
-.msg { display: flex; align-items: flex-end; gap: 6px; animation: rise .25s var(--ease) both; }
+.msg { display: flex; align-items: flex-end; gap: 6px; }
+.msg.new { animation: rise .25s var(--ease) both; }
 .msg.me { justify-content: flex-end; }
 .msg .mb { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; max-width: 76%; }
 .msg.me .mb { align-items: flex-end; }
@@ -359,10 +359,6 @@ img[data-photo].ld { opacity: 0; }
 }
 .chatbar .input { height: 44px; border: 0; background: transparent; box-shadow: none !important; padding: 0 10px; }
 .chatbar .send { flex: none; background: var(--primary); color: #fff; }
-/* 글자를 칠 때는 메뉴를 숨겨 자판 위 공간을 넓힌다 */
-.screen:has(.chatbar:focus-within) .nav { display: none; }
-.screen:has(.chatbar:focus-within) .chatbar { bottom: calc(10px + env(safe-area-inset-bottom)); }
-.screen:has(.chatbar:focus-within) .scroll.chat { padding-bottom: 84px; }
 .nav .dot { position: absolute; top: 9px; left: calc(50% + 8px); z-index: 2; width: 9px; height: 9px; border-radius: 50%; background: #E5634D; border: 2px solid #fff; }
 
 /* 홈 바로가기 6개 · 캘린더 · 메모 */
@@ -413,8 +409,13 @@ body { background: #EFECE6; }
 .nav .fab { justify-self: center; width: 54px; height: 54px; border: 0; border-radius: 50%; background: var(--green); color: #fff; display: flex; align-items: center; justify-content: center; box-shadow: 0 8px 18px rgba(107, 143, 113, .35); transition: transform .18s var(--spring); }
 .nav .fab:active { transform: scale(.9) rotate(45deg); }
 .screen:has(.nav) .scroll { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
-.screen:has(.nav) .scroll.chat { padding-bottom: calc(160px + env(safe-area-inset-bottom)); }
-.chatbar { bottom: calc(82px + env(safe-area-inset-bottom)); border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(34, 38, 42, .06); }
+.screen:has(.nav) .scroll.chat { padding-bottom: 12px; }
+/* 대화: 말풍선·입력 칸·메뉴를 겹치지 않고 차례로 쌓는다 */
+.screen:has(.scroll.chat) .nav { position: relative; flex: none; }
+/* 자판이 떠 있을 때: 남은 공간만큼만 쓰고 메뉴는 숨긴다 */
+html.kb .screen:has(.scroll.chat) { position: fixed; left: 0; right: 0; top: var(--vvt, 0); height: var(--vvh, 100dvh); }
+html.kb .screen:has(.scroll.chat) .nav { display: none; }
+.chatbar { position: relative; flex: none; left: auto; right: auto; bottom: auto; margin: 0 14px 10px; border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(34, 38, 42, .06); }
 .chatbar .send { background: var(--green); }
 .toast { bottom: calc(96px + env(safe-area-inset-bottom)); }
 

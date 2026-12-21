@@ -1,7 +1,7 @@
-import { store, photos } from './store.js?v=37';
-import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=37';
-import { MAP_VIEW, MAP_UNITS } from './korea.js?v=37';
-import { WORLD_VIEW, WORLD } from './world.js?v=37';
+import { store, photos } from './store.js?v=38';
+import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=38';
+import { MAP_VIEW, MAP_UNITS } from './korea.js?v=38';
+import { WORLD_VIEW, WORLD } from './world.js?v=38';
 
 const $app = document.getElementById('app');
 const S = () => store.state;
@@ -275,6 +275,7 @@ function onRoute() {
   lastName = r.name;
   lastDepth = to;
   const draw = () => {
+    if (key !== lastKey) return; // 그 사이 다른 화면으로 옮겼으면 그쪽이 그린다
     entering = dir;
     render();
     entering = '';
@@ -298,7 +299,7 @@ function render() {
   else html = (views[r.name] || views.home)(r.arg);
   const sc = $app.querySelector('.scroll');
   const keep = sc && $app.dataset.view === r.name ? sc.scrollTop : 0;
-  const stick = sc && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 80;
+  const wasChat = $app.dataset.view === 'chat';
   const mw = $app.querySelector('.mapwrap');
   const keepMap = mw && $app.dataset.view === r.name ? [mw.scrollLeft, mw.scrollTop] : null;
   $app.innerHTML = `<div class="screen${entering ? ' enter-' + entering : ''}">${html}</div>`;
@@ -306,7 +307,14 @@ function render() {
   draftSave();
   const sc2 = $app.querySelector('.scroll');
   if (sc2) sc2.scrollTop = keep;
-  if (sc2 && r.name === 'chat' && store.user && S().settings) { if (stick) sc2.scrollTop = sc2.scrollHeight; markSeen(); }
+  if (sc2 && r.name === 'chat' && store.user && S().settings) {
+    const box = document.getElementById('chatlist');
+    if (box) box.parts = chatParts();
+    if (!wasChat) chatStick = true;
+    if (chatStick) sc2.scrollTop = sc2.scrollHeight;
+    bindChat(box && sc2);
+    markSeen();
+  } else bindChat(null);
   const mw2 = $app.querySelector('.mapwrap');
   if (mw2 && ui.mapFocus) {
     const world = mw2.classList.contains('world');
@@ -841,25 +849,26 @@ function markSeen() {
 }
 const hm = (t) => { const d = new Date(t); const h = d.getHours(); return `${h < 12 ? '오전' : '오후'} ${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const dayText = (t) => { const d = new Date(t); return `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 ${'일월화수목금토'[d.getDay()]}요일`; };
-function chatHtml() {
+// 말풍선 하나하나를 조각으로 돌려준다. 바뀐 조각만 갈아 끼워 화면이 들썩이지 않게 한다.
+function chatParts() {
   const list = S().msgs;
-  if (!list.length) return '<div class="empty"><img src="img/cafe.png" alt=""><div class="h2">아직 대화가 없어요</div><div class="body">둘만 보는 방이에요. 첫 메시지를 보내 보세요.</div></div>';
+  if (!list.length) return ['<div class="empty"><img src="img/cafe.png" alt=""><div class="h2">아직 대화가 없어요</div><div class="body">둘만 보는 방이에요. 첫 메시지를 보내 보세요.</div></div>'];
   let day = '';
-  return list.map((m, i) => {
+  return list.flatMap((m, i) => {
     const mine = m.by === me();
     const d = dayText(m.at);
-    const head = d !== day ? `<div class="day">${d}</div>` : '';
+    const head = d !== day ? [`<div class="day">${d}</div>`] : [];
     day = d;
     const next = list[i + 1];
     const lastOfMinute = !next || next.by !== m.by || hm(next.at) !== hm(m.at) || dayText(next.at) !== d;
     const urls = m.text.match(/https?:\/\/[^\s]+/g) || [];
     const body = esc(m.text).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
-    return `${head}<div class="msg${mine ? ' me' : ''}${m.pending ? ' pending' : ''}">
+    return [...head, `<div class="msg${mine ? ' me' : ''}${m.pending ? ' pending' : ''}">
       ${mine && lastOfMinute ? `<time>${hm(m.at)}</time>` : ''}
       <div class="mb"><span class="sr">${esc(nameOf(m.by))}: </span><div class="b"${!m.pending ? ` data-mid="${esc(m.id)}" tabindex="0" role="button" aria-label="${esc(m.text.slice(0, 40))}. 꾹 누르면 ${mine ? '복사·고치기·지우기' : '복사'}"` : ''}>${body}</div>${m.edited ? '<span class="edited">수정됨</span>' : ''}${urls.length ? `<button class="pill" data-act="chat-save" data-arg="${esc(urls[0])}">${I.svg(I.plus, 14, 2.2)}버킷에 담기</button>` : ''}</div>
       ${!mine && lastOfMinute ? `<time>${hm(m.at)}</time>` : ''}
-    </div>`;
-  }).join('');
+    </div>`];
+  });
 }
 // 내 메시지를 누르면 뜨는 창: 고치기 · 지우기
 function msgSheet(id) {
@@ -957,11 +966,59 @@ function drawChat(forceBottom) {
   const box = document.getElementById('chatlist');
   const sc = $app.querySelector('.scroll');
   if (!box || !sc) return;
-  const stick = forceBottom || sc.scrollHeight - sc.scrollTop - sc.clientHeight < 80;
-  box.innerHTML = chatHtml();
-  if (stick) sc.scrollTop = sc.scrollHeight;
+  if (forceBottom) chatStick = true;
+  const parts = chatParts();
+  const old = box.parts || [];
+  parts.forEach((html, i) => {
+    if (html === old[i]) return;
+    const t = document.createElement('template');
+    t.innerHTML = html;
+    const el = t.content.firstElementChild;
+    if (i < old.length) { box.children[i].replaceWith(el); return; }
+    if (old.length && !el.classList.contains('me')) el.classList.add('new'); // 상대가 새로 보낸 것만 살짝 떠오른다
+    box.appendChild(el);
+  });
+  while (box.children.length > parts.length) box.lastElementChild.remove();
+  box.parts = parts;
+  if (chatStick) sc.scrollTop = sc.scrollHeight;
   markSeen();
 }
+// 맨 아래를 보고 있었다면, 자판이 뜨거나 칸 크기가 바뀌어도 마지막 말풍선이 계속 보이게 한다.
+let chatStick = true, chatWatch = null;
+function bindChat(sc) {
+  if (chatWatch) chatWatch.disconnect();
+  chatWatch = null;
+  if (!sc) return;
+  let h = sc.clientHeight;
+  sc.addEventListener('scroll', () => {
+    if (sc.clientHeight === h) chatStick = sc.scrollHeight - sc.scrollTop - h < 80;
+  }, { passive: true });
+  chatWatch = new ResizeObserver(() => {
+    h = sc.clientHeight;
+    if (chatStick) sc.scrollTop = sc.scrollHeight;
+  });
+  chatWatch.observe(sc);
+  chatWatch.observe(sc.querySelector('#chatlist'));
+}
+// 자판이 뜨면 대화 화면을 '자판 위에 남은 만큼'으로 줄인다. (폰은 화면을 줄이지 않고 통째로 밀어 올리기 때문)
+const vv = window.visualViewport;
+function fitKeyboard() {
+  const root = document.documentElement;
+  const el = document.activeElement;
+  const on = !!vv && !!el && !!el.closest('.chatbar') && vv.scale < 1.05 && root.clientHeight - vv.height > 120;
+  if (on) {
+    if (window.scrollY) window.scrollTo(0, 0);
+    root.style.setProperty('--vvh', vv.height + 'px');
+    root.style.setProperty('--vvt', vv.offsetTop + 'px');
+  } else if (root.classList.contains('kb') && window.scrollY) window.scrollTo(0, 0);
+  root.classList.toggle('kb', on);
+  const sc = $app.querySelector('.scroll.chat');
+  if (sc && chatStick) sc.scrollTop = sc.scrollHeight; // 크기가 바뀐 바로 그 순간에 맨 아래로
+}
+if (vv) ['resize', 'scroll'].forEach((t) => vv.addEventListener(t, fitKeyboard));
+['focusin', 'focusout'].forEach((t) => document.addEventListener(t, () => setTimeout(fitKeyboard, 0)));
+// 보내기 버튼을 눌러도 자판이 내려갔다 올라오지 않게 한다.
+document.addEventListener('mousedown', (e) => { if (e.target.closest('.chatbar .send')) e.preventDefault(); });
 function paintDot() {
   const a = $app.querySelector('.nav a[href="#/chat"]');
   if (!a || a.classList.contains('on')) return;
@@ -975,7 +1032,7 @@ views.chat = () => `<div class="scroll chat">
       <span class="pill">${I.svg(I.lock, 16)}둘만 보는 방</span>
     </div>
     ${push.on ? '' : `<div class="pushask">${push.denied ? '<span>폰 설정에서 이 앱의 알림이 막혀 있어요. 풀어야 새 메시지 알림이 와요.</span>' : push.can ? '<span>알림이 꺼져 있어요. 켜야 새 메시지를 알려 드려요.</span><button class="pill" data-act="push-on">알림 켜기</button>' : '<span>이 화면에서는 알림을 켤 수 없어요. 아이폰은 사파리 공유 버튼 → 홈 화면에 추가로 설치한 앱에서 켜 주세요.</span>'}</div>`}
-    <div id="chatlist" role="log" aria-label="대화 내용">${chatHtml()}</div>
+    <div id="chatlist" role="log" aria-label="대화 내용">${chatParts().join('')}</div>
   </div>
   <form data-form="chat" class="chatbar" novalidate>
     <input class="input grow" name="text" maxlength="1000" placeholder="메시지 보내기" autocomplete="off" enterkeyhint="send" aria-label="메시지">
@@ -1861,7 +1918,7 @@ Promise.all([store.init(), bio.check()])
   });
 
 // 새 버전이 올라왔으면 스스로 새로 받는다. (폰은 예전 파일을 10분쯤 기억하기 때문)
-const VER = 37;
+const VER = 38;
 let verAt = 0;
 async function checkVersion() {
   if (Date.now() - verAt < 60000) return;
