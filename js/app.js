@@ -1,7 +1,7 @@
-import { store, photos } from './store.js?v=41';
-import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=41';
-import { MAP_VIEW, MAP_UNITS } from './korea.js?v=41';
-import { WORLD_VIEW, WORLD } from './world.js?v=41';
+import { store, photos } from './store.js?v=42';
+import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=42';
+import { MAP_VIEW, MAP_UNITS } from './korea.js?v=42';
+import { WORLD_VIEW, WORLD } from './world.js?v=42';
 
 const $app = document.getElementById('app');
 const S = () => store.state;
@@ -242,7 +242,7 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-const MAX_PHOTOS = 50;
+const MAX_PHOTOS = 5; // 좋은 사진만 골라 담는다. 전에 더 많이 올린 기록은 그대로 둔다.
 const views = {};
 const NAV = [['home', '홈', I.home], ['bucket', '버킷', I.bucket], null, ['map', '지도', I.map], ['chat', '대화', I.chat]];
 const nav = (cur) => `<nav class="nav" aria-label="주 메뉴">${NAV.map((n) => {
@@ -1845,9 +1845,9 @@ document.addEventListener('change', async (e) => {
   if (el.name === 'url' && route().name === 'add') { lookupLink(); return; }
   if (el.hasAttribute('data-photo-input')) {
     const form = ui.form;
-    const files = [...el.files].filter((f) => f.type.startsWith('image/')).slice(0, MAX_PHOTOS - form.photos.length);
+    const files = [...el.files].filter((f) => f.type.startsWith('image/')).slice(0, Math.max(0, MAX_PHOTOS - form.photos.length));
     const over = el.files.length > files.length;
-    if (!files.length) return;
+    if (!files.length) { if (over) { ui.err = `사진은 한 기록에 ${MAX_PHOTOS}장까지 담을 수 있어요.`; render(); } return; }
     ui.err = '';
     let n = 0;
     for (const f of files) {
@@ -1856,7 +1856,7 @@ document.addEventListener('change', async (e) => {
       try { form.photos.push(await photos.add(f)); }
       catch { ui.err = '올리지 못한 사진이 있어요. 연결을 확인하고 다시 골라 주세요.'; }
     }
-    if (over && !ui.err) ui.err = `사진은 한 기록에 ${MAX_PHOTOS}장까지 담을 수 있어요. 넘는 사진은 빼고 올렸어요.`;
+    if (over && !ui.err) ui.err = `사진은 한 기록에 ${MAX_PHOTOS}장까지 담을 수 있어요. 제일 마음에 드는 사진으로 골라 주세요.`;
     ui.busy = false; render();
   }
 });
@@ -1948,7 +1948,7 @@ Promise.all([store.init(), bio.check()])
   });
 
 // 새 버전이 올라왔으면 스스로 새로 받는다. (폰은 예전 파일을 10분쯤 기억하기 때문)
-const VER = 41;
+const VER = 42;
 let verAt = 0;
 async function checkVersion() {
   if (Date.now() - verAt < 60000) return;
