@@ -12,8 +12,8 @@ revoke all on public.join_guard from anon, authenticated;
 
 -- 2) 초대 코드로 들어가기: 5번 틀리면 잠근다. 1시간 뒤 풀리고, 이메일로 본인 확인을 하면 바로 풀린다.
 --    들어오면 초대 코드를 새것으로 바꿔서, 쓴 코드는 다시 못 쓰게 한다.
-drop function if exists public.join_space(text, text);
-create function public.join_space(p_code text, p_name text)
+--    실수로 공간을 따로 만든 사람도, 그 공간이 비어 있고 혼자라면 그 공간을 닫고 들어올 수 있다.
+create or replace function public.join_space(p_code text, p_name text)
 returns jsonb
 language plpgsql
 security definer
@@ -21,12 +21,22 @@ set search_path = public
 as $$
 declare
   v_id uuid;
+  v_mine uuid;
   v_fails int;
   v_locked timestamptz;
 begin
   if auth.uid() is null then raise exception 'URI_SIGNIN'; end if;
-  if exists (select 1 from public.members where user_id = auth.uid()) then raise exception 'URI_ALREADY'; end if;
   if coalesce(trim(p_name), '') = '' then raise exception 'URI_INPUT'; end if;
+
+  -- 이미 공간이 있으면: 혼자이고 아무것도 안 남긴 빈 공간일 때만 옮길 수 있다.
+  select space_id into v_mine from public.members where user_id = auth.uid();
+  if v_mine is not null then
+    perform 1 from public.spaces where id = v_mine for update;
+    if (select count(*) from public.members where space_id = v_mine) > 1
+       or exists (select 1 from public.items where space_id = v_mine) then
+      raise exception 'URI_ALREADY';
+    end if;
+  end if;
 
   insert into public.join_guard (user_id) values (auth.uid()) on conflict (user_id) do nothing;
   select fails, locked_at into v_fails, v_locked from public.join_guard where user_id = auth.uid() for update;
@@ -39,6 +49,7 @@ begin
   end if;
 
   select id into v_id from public.spaces where code = upper(trim(p_code)) for update;
+  if v_id is not null and v_id = v_mine then raise exception 'URI_OWN_CODE'; end if;
   if v_id is null then
     v_fails := v_fails + 1;
     if v_fails >= 5 then
@@ -50,6 +61,10 @@ begin
   end if;
 
   if (select count(*) from public.members where space_id = v_id) >= 2 then raise exception 'URI_FULL'; end if;
+  if v_mine is not null then
+    delete from public.members where user_id = auth.uid();
+    delete from public.spaces where id = v_mine;
+  end if;
   insert into public.members (space_id, user_id, name) values (v_id, auth.uid(), left(trim(p_name), 10));
   update public.spaces set code = upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 10)) where id = v_id;
   delete from public.join_guard where user_id = auth.uid();

@@ -1,7 +1,7 @@
-import { store, photos } from './store.js?v=45';
-import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=45';
-import { MAP_VIEW, MAP_UNITS } from './korea.js?v=45';
-import { WORLD_VIEW, WORLD } from './world.js?v=45';
+import { store, photos } from './store.js?v=46';
+import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=46';
+import { MAP_VIEW, MAP_UNITS } from './korea.js?v=46';
+import { WORLD_VIEW, WORLD } from './world.js?v=46';
 
 const $app = document.getElementById('app');
 const S = () => store.state;
@@ -255,7 +255,7 @@ const nav = (cur) => `<nav class="nav" aria-label="주 메뉴">${NAV.map((n) => 
 const backBar = (title, backTo, right = '') => `<div class="row"><a class="iconbtn" href="#/${backTo}" aria-label="뒤로">${I.svg(I.back)}</a><div class="h2 grow">${esc(title)}</div>${right}</div>`;
 
 /* ---------- 화면 그리기와 전환 ---------- */
-const DEPTH = { cal: 1, memos: 1, event: 2, memo: 2, chat: 0, home: 0, bucket: 0, records: 0, map: 0, travel: 0, settings: 1, add: 1, item: 1, write: 2, search: 1, keeps: 1, year: 1 };
+const DEPTH = { cal: 1, memos: 1, event: 2, memo: 2, chat: 0, home: 0, bucket: 0, records: 0, map: 0, travel: 0, settings: 1, add: 1, item: 1, write: 2, search: 1, keeps: 1, year: 1, join: 1 };
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const buzz = (ms = 8) => { try { if (navigator.vibrate) navigator.vibrate(ms); } catch { /* 지원 안 함 */ } };
 const scrollMemo = {};
@@ -571,6 +571,8 @@ function initFormInner(r) {
     };
   } else if (r.name === 'item') {
     ui.form = { comment: '' };
+  } else if (r.name === 'join') {
+    ui.form = { code: '', name: s.myName };
   } else if (r.name === 'search') {
     ui.form = { q: ui.searchQ || '' };
     setTimeout(searchChat, 0);
@@ -596,6 +598,7 @@ const inviteCard = () => `
     <div class="h2">애인을 초대해 주세요</div>
     <div class="body">애인이 가입한 뒤 "초대 코드로 들어가기"에 아래 코드를 넣으면 두 계정이 연결돼요.</div>
     <div class="between"><div class="num" style="font-size:22px;font-weight:700;letter-spacing:2px">${esc(S().settings.code)}</div><button class="btn sm light" data-act="copy-code">코드 복사</button></div>
+    <a class="btn text" href="#/join" style="align-self:flex-start;padding-left:0">애인이 이미 공간을 만들었나요? 초대 코드로 들어가기</a>
   </div>`;
 
 /* ---------- 개인정보 안내 (가입할 때 동의를 받는다) ---------- */
@@ -691,6 +694,22 @@ views.lock = () => `<div class="scroll">
 
 // 초대 코드 잠금이 풀리는 시각(잠겨 있지 않으면 0)
 const joinLock = () => { const t = Number(sessionStorage.getItem('uri.joinLock') || 0); return t > Date.now() ? t : 0; };
+// 실수로 공간을 따로 만든 사람이, 비어 있는 내 공간을 닫고 애인 공간으로 옮겨 간다.
+views.join = () => {
+  const f = ui.form;
+  const lock = joinLock();
+  if (!S().settings.alone) return `<div class="scroll">${backBar('초대 코드로 들어가기', 'home')}<div class="empty"><div class="body">이미 두 사람이 연결된 공간이에요.</div></div></div>`;
+  return `<div class="scroll">
+    ${backBar('초대 코드로 들어가기', 'home')}
+    <div class="note">지금 혼자 쓰는 공간을 닫고 애인의 공간으로 들어가요. 이 공간에 기록이나 대화를 이미 남겼다면 옮길 수 없어요.</div>
+    ${lock ? `<div class="err" role="alert">초대 코드를 5번 틀려서 잠시 잠겼어요. ${hm(lock)}에 풀려요.</div>` : `<form data-form="rejoin" class="col" style="gap:14px" novalidate>
+      <label class="field"><span>초대 코드</span><input class="input" name="code" value="${esc(f.code || '')}" maxlength="10" autocomplete="off" autocapitalize="characters" placeholder="애인에게 받은 10글자"></label>
+      <label class="field"><span>내 이름</span><input class="input" name="name" value="${esc(f.name || '')}" maxlength="10" autocomplete="off"></label>
+      ${ui.err ? `<div class="err" role="alert">${esc(ui.err)}</div>` : ''}
+      <button class="btn" type="submit">애인 공간으로 들어가기</button>
+    </form>`}
+  </div>`;
+};
 views.space = () => {
   const f = ui.form;
   const join = ui.spaceMode === 'join';
@@ -1734,7 +1753,8 @@ function friendly(e) {
   if (/valid email|invalid.*email/i.test(m)) return '이메일 주소를 다시 확인해 주세요.';
   if (/URI_BAD_CODE/.test(m)) return '초대 코드가 맞지 않아요. 다시 확인해 주세요.';
   if (/URI_FULL/.test(m)) return '이 공간에는 이미 두 사람이 들어와 있어요.';
-  if (/URI_ALREADY/.test(m)) return '이미 다른 공간에 연결된 계정이에요. 앱을 껐다 켜 주세요.';
+  if (/URI_ALREADY/.test(m)) return '지금 공간에 기록이나 대화가 있거나 이미 두 사람이 연결되어 있어서 옮길 수 없어요.';
+  if (/URI_OWN_CODE/.test(m)) return '내 공간의 코드예요. 애인에게 받은 코드를 넣어 주세요.';
   if (/could not find|does not exist|schema cache/i.test(m)) return '보관소 설정이 아직 안 끝났어요. (setup.sql 실행 필요)';
   console.error(e);
   return '잘 안 됐어요. 인터넷 연결을 확인하고 다시 해 주세요.';
@@ -1818,6 +1838,18 @@ const submit = {
     }
     ui.form = {};
     lastKey = '';
+    go('home');
+  },
+  async rejoin(f) {
+    const name = (f.name || '').trim();
+    if (!(f.code || '').trim()) return '초대 코드를 적어 주세요.';
+    if (!name) return '내 이름을 적어 주세요.';
+    const r = await store.joinSpace(f.code.trim(), name);
+    if (r.status === 'locked') { sessionStorage.setItem('uri.joinLock', String(new Date(r.until).getTime())); ui.err = ''; render(); return; }
+    if (r.status === 'bad') return `초대 코드가 맞지 않아요. ${r.left}번 더 틀리면 잠겨요.`;
+    ui.form = {};
+    lastKey = '';
+    toast('애인의 공간으로 들어왔어요');
     go('home');
   },
   async add(_, form) {
@@ -2317,7 +2349,7 @@ Promise.all([store.init(), bio.check()])
   });
 
 // 새 버전이 올라왔으면 스스로 새로 받는다. (폰은 예전 파일을 10분쯤 기억하기 때문)
-const VER = 45;
+const VER = 46;
 let verAt = 0;
 async function checkVersion() {
   if (Date.now() - verAt < 60000) return;

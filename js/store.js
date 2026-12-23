@@ -1,7 +1,7 @@
 // 자료 보관 담당. 인터넷 보관소(Supabase)에 저장하고, 로그인한 두 사람만 열 수 있다.
 // 잠금 규칙은 supabase/setup.sql 에 있다.
 
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=45';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=46';
 
 // 신호가 약할 때 응답을 끝없이 기다리다 앱이 멈추지 않도록 시간을 정해 둔다. (사진은 넉넉히)
 const timed = (url, opt = {}) => {
