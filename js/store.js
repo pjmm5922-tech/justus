@@ -1,16 +1,28 @@
 // 자료 보관 담당. 인터넷 보관소(Supabase)에 저장하고, 로그인한 두 사람만 열 수 있다.
 // 잠금 규칙은 supabase/setup.sql 에 있다.
 
-import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
-const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
+// 신호가 약할 때 응답을 끝없이 기다리다 앱이 멈추지 않도록 시간을 정해 둔다. (사진은 넉넉히)
+const timed = (url, opt = {}) => {
+  if (opt.signal) return fetch(url, opt);
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), String(url).includes('/storage/') ? 90000 : 15000);
+  return fetch(url, { ...opt, signal: ctl.signal }).finally(() => clearTimeout(t));
+};
+// supabase 는 index.html 에서 먼저 불러온다. (버전을 고정하고, 파일이 바뀌면 열리지 않게 지문을 확인한다)
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { global: { fetch: timed } });
 const ok = ({ data, error }) => { if (error) throw error; return data; };
 
 let user = null;
 let space = null;
 let members = [];
 const items = [];
+let msgRev = 0;  // 내가 대화를 바꿀 때마다 올라간다. 그 전에 떠난 요청의 옛 답이 화면을 되돌리지 않게 한다.
+let itemRev = 0; // 기록도 같은 방식
+let msgSig = ''; // 마지막으로 받은 대화의 표시. 같으면 다시 받지 않는다.
+let msgFullAt = 0;
+const picture = () => JSON.stringify([space, members, items.slice().sort((a, b) => (a.id < b.id ? -1 : 1))]);
 const msgs = []; // 둘만의 대화. 같은 표에 'msg-'로 시작하는 번호로 넣어 같은 잠금 규칙을 쓴다.
 
 // 지난번에 받은 내용을 폰에 적어 두었다가, 다음에 열 때 바로 보여 준다. (로그아웃하면 지운다)
@@ -59,9 +71,12 @@ export const store = {
     this.hydrated = readSnap();
     if (!this.hydrated) await this.load();
   },
+  // 새로 받아 온다. 화면에 보일 내용이 달라졌으면 true.
   async load() {
+    const was = picture();
+    const rev = itemRev;
     members = ok(await sb.from('members').select('space_id,user_id,name,joined_at').order('joined_at'));
-    if (!members.length) { space = null; items.length = 0; msgs.length = 0; return; }
+    if (!members.length) { space = null; items.length = 0; msgs.length = 0; return true; }
     // 세 가지를 한꺼번에 받는다.
     const [sp, rows] = await Promise.all([
       sb.from('spaces').select('id,code,data').single().then(ok),
@@ -71,14 +86,23 @@ export const store = {
     const first = !space;
     space = sp;
     if (!Array.isArray(space.data.tastes)) space.data.tastes = [];
-    items.splice(0, items.length, ...rows.map((r) => r.data));
+    if (rev === itemRev) items.splice(0, items.length, ...rows.map((r) => r.data));
     if (first) await this.pullMsgs();
     saveSnap();
+    return picture() !== was;
   },
   // 최근 대화 300개를 다시 받아 온다. 달라진 게 있으면 true.
   async pullMsgs() {
     if (!space) return false;
+    const rev = msgRev;
+    // 먼저 '새 게 있나'만 가볍게 묻는다. 1분에 한 번은 전부 다시 맞춘다.
+    const head = await sb.from('items').select('id,updated_at', { count: 'exact' }).like('id', 'msg-%').order('updated_at', { ascending: false }).limit(1);
+    const top = ok(head)[0];
+    const sig = `${space.id}|${head.count}|${top ? top.id + top.updated_at : ''}`;
+    if (sig === msgSig && Date.now() - msgFullAt < 60000) return false;
     const rows = ok(await sb.from('items').select('data').like('id', 'msg-%').order('updated_at', { ascending: false }).limit(300));
+    if (rev !== msgRev) return false; // 받는 사이 내가 보내거나 지웠으면 다음 차례에 다시
+    msgSig = sig; msgFullAt = Date.now();
     const next = rows.map((r) => r.data).sort((a, b) => a.at - b.at);
     const pending = msgs.filter((m) => m.pending && !next.some((n) => n.id === m.id));
     const changed = next.length + pending.length !== msgs.length || next.some((n, i) => !msgs[i] || msgs[i].id !== n.id || msgs[i].text !== n.text);
@@ -89,11 +113,17 @@ export const store = {
   async sendMsg(text) {
     const m = { id: 'msg-' + this.id(), by: user.id, text, at: Date.now(), pending: true };
     msgs.push(m);
+    msgRev += 1;
     try {
       const { pending, ...data } = m;
       ok(await sb.from('items').insert({ id: m.id, space_id: space.id, data, updated_at: new Date().toISOString() }));
       delete m.pending;
+      msgRev += 1;
     } catch (e) {
+      msgRev += 1;
+      // 답만 못 받았을 뿐 실제로는 보내졌을 수 있다. 두 번 보내지 않게 확인한다.
+      const sent = await sb.from('items').select('id').eq('id', m.id).maybeSingle().then((r) => !!r.data, () => false);
+      if (sent) { delete m.pending; msgRev += 1; return; }
       const i = msgs.indexOf(m);
       if (i >= 0) msgs.splice(i, 1);
       throw e;
@@ -107,7 +137,8 @@ export const store = {
     m.text = text; m.edited = Date.now();
     try {
       const { pending, ...data } = m;
-      ok(await sb.from('items').update({ data }).eq('id', id));
+      ok(await sb.from('items').update({ data, updated_at: new Date().toISOString() }).eq('id', id));
+      msgRev += 1;
       saveSnap();
     } catch (e) { m.text = old.text; m.edited = old.edited; throw e; }
   },
@@ -115,7 +146,8 @@ export const store = {
     const m = msgs.find((x) => x.id === id);
     if (!m || m.by !== user.id) return;
     ok(await sb.from('items').delete().eq('id', id));
-    const i = msgs.indexOf(m);
+    msgRev += 1;
+    const i = msgs.findIndex((x) => x.id === id);
     if (i >= 0) msgs.splice(i, 1);
     saveSnap();
   },
@@ -144,6 +176,7 @@ export const store = {
     clearTimeout(snapTimer);
     localStorage.removeItem(SNAP);
     this.hydrated = false;
+    msgSig = '';
     user = null; space = null; members = []; items.length = 0; msgs.length = 0;
     photos.forget();
   },
@@ -158,7 +191,9 @@ export const store = {
   },
 
   async saveItem(it) {
+    itemRev += 1;
     ok(await sb.from('items').upsert({ id: it.id, space_id: space.id, data: it, updated_at: new Date().toISOString() }));
+    itemRev += 1;
     if (!items.includes(it)) {
       const i = items.findIndex((x) => x.id === it.id);
       if (i >= 0) items[i] = it; else items.push(it);
@@ -166,7 +201,9 @@ export const store = {
     saveSnap();
   },
   async removeItem(id) {
+    itemRev += 1;
     ok(await sb.from('items').delete().eq('id', id));
+    itemRev += 1;
     const i = items.findIndex((x) => x.id === id);
     if (i >= 0) items.splice(i, 1);
     saveSnap();

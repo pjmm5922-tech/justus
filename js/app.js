@@ -1,7 +1,7 @@
-import { store, photos } from './store.js?v=40';
-import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=40';
-import { MAP_VIEW, MAP_UNITS } from './korea.js?v=40';
-import { WORLD_VIEW, WORLD } from './world.js?v=40';
+import { store, photos } from './store.js?v=41';
+import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=41';
+import { MAP_VIEW, MAP_UNITS } from './korea.js?v=41';
+import { WORLD_VIEW, WORLD } from './world.js?v=41';
 
 const $app = document.getElementById('app');
 const S = () => store.state;
@@ -148,9 +148,10 @@ const I = {
 const flag = (done, size = 22) => `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="${done ? '#E8703A' : '#FFFFFF'}" stroke="${done ? '#B4491A' : '#2F3E4E'}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5h11l-2 4 2 4H6z"/><path d="M6 21V4" fill="none"/></svg>`;
 
 /* ---------- 길 찾기(화면 전환) ---------- */
+const safeDecode = (s) => { try { return decodeURIComponent(s); } catch { return ''; } };
 function route() {
   const [name = 'home', arg = ''] = location.hash.replace(/^#\/?/, '').split('/');
-  return { name: name || 'home', arg: decodeURIComponent(arg) };
+  return { name: name || 'home', arg: safeDecode(arg) };
 }
 const go = (path) => { if (location.hash === '#/' + path) onRoute(); else location.hash = '#/' + path; };
 
@@ -312,6 +313,8 @@ function render() {
   if (sc2 && r.name === 'chat' && store.user && S().settings) {
     const box = document.getElementById('chatlist');
     if (box) box.parts = chatParts();
+    const typed = $app.querySelector('.chatbar input[name=text]');
+    if (typed && ui.form.text) typed.value = ui.form.text; // 다시 그려도 쓰던 글은 남긴다
     if (!wasChat) chatStick = true;
     if (chatStick) sc2.scrollTop = sc2.scrollHeight;
     bindChat(box && sc2);
@@ -1556,7 +1559,13 @@ const submit = {
     const p = store.sendMsg(text.slice(0, 1000));
     drawChat(true);
     input.focus();
-    try { await p; } catch (e) { input.value = text; drawChat(); throw e; }
+    try { await p; } catch (e) {
+      // 못 보낸 글은 입력 칸에 돌려놓는다. 그 사이 새로 쓰던 글이 있으면 앞에 붙인다.
+      const now = $app.querySelector('.chatbar input[name=text]');
+      if (now && !now.form.dataset.edit) { now.value = [text, now.value].filter(Boolean).join(' '); ui.form.text = now.value; }
+      drawChat();
+      throw e;
+    }
     ping('chat');
     drawChat();
   },
@@ -1856,6 +1865,11 @@ document.addEventListener('submit', async (e) => {
   const form = e.target.closest('[data-form]');
   if (!form) return;
   e.preventDefault();
+  // 대화는 앞 메시지가 가는 중이어도 바로 이어서 보낼 수 있다.
+  if (form.dataset.form === 'chat' && !form.dataset.edit) {
+    submit.chat(Object.fromEntries(new FormData(form)), form).catch((ex) => toast(friendly(ex)));
+    return;
+  }
   if (sending) return;
   sending = true;
   const btn = form.querySelector('button[type=submit]');
@@ -1882,10 +1896,14 @@ let lastSync = Date.now();
 async function sync() {
   if (!store.user || !S().settings || Date.now() - lastSync < 10000) return;
   lastSync = Date.now();
-  try { await store.load(); } catch { return; }
+  const before = S().msgs.map((m) => m.id + m.text).join('|');
+  let changed;
+  try { changed = await store.load(); } catch { return; }
+  if (before !== S().msgs.map((m) => m.id + m.text).join('|')) paintDot();
   const el = document.activeElement;
   const typing = el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
   if (route().name === 'chat') { drawChat(); return; }
+  if (!changed) return; // 달라진 게 없으면 화면을 다시 그리지 않는다
   if (!typing && !['add', 'write', 'settings', 'event', 'memo'].includes(route().name)) render();
 }
 window.addEventListener('hashchange', sync);
@@ -1909,6 +1927,16 @@ document.addEventListener('visibilitychange', () => {
   }
 })();
 
+// 글씨체는 첫 화면을 붙잡지 않게 나중에 받는다. 그동안은 폰 글씨체로 보인다.
+requestAnimationFrame(() => setTimeout(() => {
+  const l = document.createElement('link');
+  l.rel = 'stylesheet';
+  l.href = 'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Noto+Serif+KR:wght@700;900&display=swap';
+  document.head.appendChild(l);
+}, 0));
+// 앱 파일을 폰에 보관해 두고, 다음부터 바로 연다.
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
 render();
 Promise.all([store.init(), bio.check()])
   .then(() => '', (e) => friendly(e))
@@ -1920,7 +1948,7 @@ Promise.all([store.init(), bio.check()])
   });
 
 // 새 버전이 올라왔으면 스스로 새로 받는다. (폰은 예전 파일을 10분쯤 기억하기 때문)
-const VER = 40;
+const VER = 41;
 let verAt = 0;
 async function checkVersion() {
   if (Date.now() - verAt < 60000) return;
