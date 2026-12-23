@@ -1,7 +1,7 @@
-import { store, photos } from './store.js?v=44';
-import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=44';
-import { MAP_VIEW, MAP_UNITS } from './korea.js?v=44';
-import { WORLD_VIEW, WORLD } from './world.js?v=44';
+import { store, photos } from './store.js?v=45';
+import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=45';
+import { MAP_VIEW, MAP_UNITS } from './korea.js?v=45';
+import { WORLD_VIEW, WORLD } from './world.js?v=45';
 
 const $app = document.getElementById('app');
 const S = () => store.state;
@@ -300,6 +300,7 @@ function render() {
   if (ui.boot) html = '<div class="scroll" role="status" aria-label="불러오는 중이에요"><div class="sk" style="height:24px;width:40%"></div><div class="sk" style="height:64px;width:80%"></div><div class="sk hero"></div><div class="sk" style="height:64px"></div><div class="sk" style="height:96px"></div></div>';
   else if (!store.user) html = views.auth();
   else if (bio.locked()) html = views.lock();
+  else if (!store.agreedTo(POLICY)) html = views.agree();
   else if (!S().settings) html = views.space();
   else html = (views[r.name] || views.home)(r.arg);
   const sc = $app.querySelector('.scroll');
@@ -597,6 +598,51 @@ const inviteCard = () => `
     <div class="between"><div class="num" style="font-size:22px;font-weight:700;letter-spacing:2px">${esc(S().settings.code)}</div><button class="btn sm light" data-act="copy-code">코드 복사</button></div>
   </div>`;
 
+/* ---------- 개인정보 안내 (가입할 때 동의를 받는다) ---------- */
+const POLICY = 1; // 안내문 내용이 바뀌면 숫자를 올린다. 그러면 모두에게 다시 확인을 받는다.
+const POLICY_TEXT = [
+  ['이 앱은', '개인이 만들어 가까운 사람들과 써 보는 시험판이에요. 회사가 운영하는 서비스가 아니에요.'],
+  ['모으는 것', '이메일 주소와 비밀번호(비밀번호는 알아볼 수 없게 바뀌어 저장돼요), 앱 안에서 쓰는 이름, 사귀기 시작한 날, 두 사람이 직접 올린 기록·사진·일정·메모·대화, 알림을 켰다면 그 폰으로 알림을 보내는 데 필요한 주소.'],
+  ['쓰는 곳', '로그인하고, 두 사람의 기록을 보여 주고, 알림을 보내는 데에만 써요. 광고나 분석에 쓰지 않고, 다른 곳에 넘기거나 팔지 않아요.'],
+  ['저장되는 곳', '자료는 이 앱을 만든 사람이 관리하는 인터넷 보관소(Supabase라는 클라우드 서비스)에 저장돼요. 글과 사진을 만든 사람도 못 보게 따로 잠근 것은 아니어서, 만든 사람은 관리 화면에서 내용을 볼 수 있는 위치에 있어요. 고장을 고쳐 달라고 직접 부탁받은 경우가 아니면 열어 보지 않아요.'],
+  ['누가 볼 수 있나', '연결된 두 사람의 계정만 볼 수 있어요. 다른 커플은 볼 수 없게 막혀 있어요.'],
+  ['지우는 방법', '설정에서 "모든 기록 지우기"를 누르면 버킷리스트·기록·사진·일정·메모·간직한 말이 지워져요. 대화는 내가 보낸 메시지를 하나씩 지울 수 있어요. "계정 탈퇴"를 누르면 계정이 지워지고, 두 사람이 모두 탈퇴하면 남은 기록과 대화도 함께 지워져요. 한 사람만 탈퇴하면 함께 쓴 기록은 남은 사람에게 그대로 남아요.'],
+  ['알아 둘 점', '시험판이라 예고 없이 멈추거나 자료가 사라질 수 있어요. 소중한 기록은 설정의 "자료 내려받기"로 가끔 받아 두세요. 만 14세 미만은 쓸 수 없어요.'],
+  ['문의', '이 앱을 알려 준 사람에게 말해 주세요.'],
+];
+const policyHtml = () => POLICY_TEXT.map(([t, b]) => `<div class="pol"><b>${t}</b><p>${b}</p></div>`).join('');
+function policySheet() {
+  const back = document.activeElement;
+  const el = document.createElement('div');
+  el.className = 'sheetwrap';
+  el.innerHTML = `<div class="sheet tall" role="dialog" aria-modal="true" aria-labelledby="pol-t">
+    <div class="grab" aria-hidden="true"></div>
+    <div class="h2" id="pol-t">개인정보 안내</div>
+    <div class="polscroll" tabindex="0">${policyHtml()}</div>
+    <button class="btn light" data-no>닫기</button>
+  </div>`;
+  const close = () => {
+    document.removeEventListener('keydown', onKey);
+    el.classList.remove('show');
+    setTimeout(() => el.remove(), calm() ? 0 : 220);
+    if (back && back.isConnected) back.focus();
+  };
+  const onKey = (e) => { if (e.key === 'Escape') close(); if (e.key === 'Tab') { e.preventDefault(); el.querySelector('[data-no]').focus(); } };
+  el.addEventListener('click', (e) => { if (e.target === el || e.target.closest('[data-no]')) close(); });
+  document.addEventListener('keydown', onKey);
+  document.body.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('show'));
+  el.querySelector('[data-no]').focus();
+}
+// 이미 가입한 사람도 한 번은 안내를 읽고 확인해야 들어갈 수 있다.
+views.agree = () => `<div class="scroll">
+    <div class="col"><h1 class="h1 s">개인정보 안내</h1><div class="sub">쓰기 전에 한 번만 읽고 확인해 주세요.</div></div>
+    <div class="card col" style="gap:14px">${policyHtml()}</div>
+    ${ui.err ? `<div class="err" role="alert">${esc(ui.err)}</div>` : ''}
+    <button class="btn" data-act="agree">읽었고 동의해요</button>
+    <button class="btn text" data-act="logout" style="align-self:center">동의하지 않고 로그아웃</button>
+  </div>`;
+
 const codeField = '<label class="field"><span>확인 코드</span><input class="input" name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="메일로 받은 숫자"></label>';
 views.auth = () => {
   const f = ui.form;
@@ -626,6 +672,7 @@ views.auth = () => {
     <form data-form="auth" class="col" style="gap:12px" novalidate>
       ${emailField}
       <label class="field"><span>비밀번호</span><input class="input" type="password" name="pass" autocomplete="${up ? 'new-password' : 'current-password'}" placeholder="${up ? '8글자 이상' : '비밀번호'}"></label>
+      ${up ? `<div class="agree"><label><input type="checkbox" name="agree"${f.agree ? ' checked' : ''}><span>개인정보 안내를 읽었고 동의해요 (필수)</span></label><button type="button" class="pill" data-act="policy">안내 보기</button></div>` : ''}
       ${msgs}
       <button class="btn" type="submit">${up ? '가입하기' : '로그인'}</button>
     </form>
@@ -663,6 +710,7 @@ views.space = () => {
   </div>`;
   return `<div class="scroll">
     <div class="col"><h1 class="h1 s">우리 공간 연결하기</h1><div class="sub">한 사람이 공간을 만들고, 다른 사람은 초대 코드로 들어와요.</div></div>
+    ${join ? '' : '<div class="note">애인이 이미 공간을 만들었다면 새로 만들지 말고, 아래에서 "초대 코드로 들어가기"를 눌러 주세요. 둘이 따로 만들면 연결되지 않아요.</div>'}
     <div class="seg"><button class="${join ? '' : 'on'}" data-act="space-mode" data-arg="new" aria-pressed="${!join}">새로 만들기</button><button class="${join ? 'on' : ''}" data-act="space-mode" data-arg="join" aria-pressed="${join}">초대 코드로 들어가기</button></div>
     <form data-form="space" class="col" style="gap:14px" novalidate>
       ${join ? `<label class="field"><span>초대 코드</span><input class="input" name="code" value="${esc(f.code || '')}" maxlength="10" autocomplete="off" autocapitalize="characters" placeholder="애인에게 받은 10글자"></label>` : ''}
@@ -727,7 +775,7 @@ views.home = () => {
     </div>
     <div class="rule" aria-hidden="true"></div>
     <div class="herorow">
-      <h1 class="since"><span class="k">함께한 지</span><span class="serif"><span class="num" data-count="${t.days}">${comma(t.days)}</span>일</span><span class="d">${s.start.replace(/-/g, '.')}부터</span></h1>
+      <h1 class="since"><span class="k">함께한 지</span><span class="serif"><span class="num" data-count="${t.days}">${comma(t.days)}</span>일</span><span class="d">${esc(s.start.replace(/-/g, '.'))}부터</span></h1>
       <img src="img/room-cut.png" alt="소파에 나란히 앉은 고양이와 곰">
     </div>
     <a class="line-row" href="#/cal">
@@ -1381,6 +1429,8 @@ views.keeps = () => {
 
 /* ---------- 찾기 (기록·가고 싶은 곳·일정·메모·간직한 말·대화) ---------- */
 const searchHits = { q: '', list: [], fail: '', timer: 0 };
+// 로그아웃·탈퇴 때 부른다. 같은 폰에서 다른 계정으로 들어와도 앞사람이 찾은 대화가 남지 않게 한다.
+function clearSearch() { clearTimeout(searchHits.timer); searchHits.q = ''; searchHits.list = []; searchHits.fail = ''; ui.searchQ = ''; }
 // 찾은 낱말 둘레만 잘라서, 낱말은 색을 칠해 보여 준다.
 function snip(text, q) {
   const s = String(text || '').replace(/\s+/g, ' ');
@@ -1664,6 +1714,7 @@ views.settings = () => {
       ${ui.err ? `<div class="err" role="alert">${esc(ui.err)}</div>` : ''}
       <button class="btn" type="submit">저장</button>
     </form>
+    <button class="btn light" data-act="policy">개인정보 안내 보기</button>
     <button class="btn light" data-act="logout">${I.svg(I.lock, 18)}로그아웃</button>
     <button class="btn light" data-act="export">자료 내려받기</button>
     <button class="btn text danger" data-act="wipe" style="align-self:center">모든 기록 지우기</button>
@@ -1683,7 +1734,7 @@ function friendly(e) {
   if (/valid email|invalid.*email/i.test(m)) return '이메일 주소를 다시 확인해 주세요.';
   if (/URI_BAD_CODE/.test(m)) return '초대 코드가 맞지 않아요. 다시 확인해 주세요.';
   if (/URI_FULL/.test(m)) return '이 공간에는 이미 두 사람이 들어와 있어요.';
-  if (/URI_ALREADY/.test(m)) return '이미 연결된 공간이 있어요. 새로고침해 주세요.';
+  if (/URI_ALREADY/.test(m)) return '이미 다른 공간에 연결된 계정이에요. 앱을 껐다 켜 주세요.';
   if (/could not find|does not exist|schema cache/i.test(m)) return '보관소 설정이 아직 안 끝났어요. (setup.sql 실행 필요)';
   console.error(e);
   return '잘 안 됐어요. 인터넷 연결을 확인하고 다시 해 주세요.';
@@ -1698,7 +1749,8 @@ const submit = {
     if (!f.pass) return '비밀번호를 적어 주세요.';
     if (ui.authMode === 'up') {
       if (f.pass.length < 8) return '비밀번호는 8글자 이상으로 정해 주세요.';
-      const signedIn = await store.signUp(email, f.pass);
+      if (!f.agree) return '"안내 보기"로 개인정보 안내를 읽고, 동의에 체크해 주세요.';
+      const signedIn = await store.signUp(email, f.pass, POLICY);
       if (!signedIn) {
         ui.authMode = 'in';
         ui.info = '확인 메일을 보냈어요. 메일 속 링크를 누른 뒤 여기서 로그인해 주세요.';
@@ -1727,7 +1779,14 @@ const submit = {
     if (code.length < 6) return '메일로 받은 확인 코드를 적어 주세요.';
     if (!f.pass || f.pass.length < 8) return '새 비밀번호는 8글자 이상으로 정해 주세요.';
     await store.checkCode(ui.form.email, code, 'reset');
-    await store.newPassword(f.pass);
+    try { await store.newPassword(f.pass); }
+    catch (e) {
+      // 확인 코드는 한 번 쓰면 끝이라, 반쯤 로그인된 채로 두지 않고 처음부터 다시 하게 한다.
+      const why = friendly(e);
+      await store.signOut();
+      ui.authMode = 'reset';
+      return `${why} 확인 코드를 다시 받아서 해 주세요.`;
+    }
     bio.open = true;
     ui.info = ''; ui.form = {}; ui.authMode = 'in'; lastKey = '';
     toast('비밀번호를 바꿨어요');
@@ -1953,6 +2012,8 @@ const act = {
     go(it.type === 'event' ? 'cal' : 'memos');
   },
   quick: () => quickSheet(),
+  policy: () => policySheet(),
+  agree: async () => { await store.agree(POLICY); ui.err = ''; lastKey = ''; onRoute(); },
   'rec-view': (v) => { recMode.set(v); render(); },
   'album-open': (id) => {
     const shots = albumShots();
@@ -1989,7 +2050,7 @@ const act = {
     if (push.on) await push.disable().catch(() => {});
     await store.deleteAccount();
     bio.disable();
-    ui.form = {}; ui.err = ''; ui.info = '계정을 지웠어요. 그동안 고마웠어요.'; ui.authMode = 'in'; lastKey = ''; draftClear();
+    ui.form = {}; ui.err = ''; ui.info = '계정을 지웠어요. 그동안 고마웠어요.'; ui.authMode = 'in'; lastKey = ''; draftClear(); clearSearch();
     go('home');
   },
   'auth-mode': () => { ui.authMode = ui.authMode === 'up' ? 'in' : 'up'; ui.err = ''; ui.info = ''; render(); },
@@ -2016,7 +2077,7 @@ const act = {
     if (push.on) await push.disable().catch(() => {}); // 로그아웃한 폰에는 알림이 가지 않게
     await store.signOut();
     bio.disable();
-    ui.form = {}; ui.err = ''; ui.authMode = 'in'; lastKey = ''; draftClear();
+    ui.form = {}; ui.err = ''; ui.authMode = 'in'; lastKey = ''; draftClear(); clearSearch();
     ui.info = '비밀번호로 로그인한 뒤 설정에서 잠금을 다시 켤 수 있어요.';
     go('home');
   },
@@ -2088,11 +2149,11 @@ const act = {
     if (push.on) await push.disable().catch(() => {}); // 로그아웃한 폰에는 알림이 가지 않게
     await store.signOut();
     bio.disable();
-    ui.form = {}; ui.err = ''; ui.info = ''; ui.authMode = 'in'; lastKey = ''; draftClear();
+    ui.form = {}; ui.err = ''; ui.info = ''; ui.authMode = 'in'; lastKey = ''; draftClear(); clearSearch();
     go('home');
   },
   wipe: async () => {
-    if (!(await ask({ title: '모든 기록을 지울까요?', body: '버킷리스트와 기록, 사진이 애인 폰에서도 사라지고 되돌릴 수 없어요.', ok: '모두 지우기', danger: true }))) return;
+    if (!(await ask({ title: '모든 기록을 지울까요?', body: '버킷리스트, 기록, 사진, 일정, 메모, 간직한 말이 애인 폰에서도 사라지고 되돌릴 수 없어요. 대화는 남아요.', ok: '모두 지우기', danger: true }))) return;
     await store.wipe();
     toast('모두 지웠어요');
     go('home');
@@ -2126,7 +2187,7 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('input', (e) => {
   const el = e.target;
-  if (el.name && el.type !== 'file' && el.type !== 'password') { ui.form[el.name] = el.value; draftSave(); }
+  if (el.name && el.type !== 'file' && el.type !== 'password') { ui.form[el.name] = el.type === 'checkbox' ? (el.checked ? 'on' : '') : el.value; draftSave(); }
   if (el.name === 'q' && route().name === 'search') { ui.searchQ = el.value; drawSearch(); searchChat(); return; }
   if (el.name === 'area' && ui.form.region !== '해외' && !ui.form.casual && el.form) {
     const g = guessSido(el.value);
@@ -2256,7 +2317,7 @@ Promise.all([store.init(), bio.check()])
   });
 
 // 새 버전이 올라왔으면 스스로 새로 받는다. (폰은 예전 파일을 10분쯤 기억하기 때문)
-const VER = 44;
+const VER = 45;
 let verAt = 0;
 async function checkVersion() {
   if (Date.now() - verAt < 60000) return;

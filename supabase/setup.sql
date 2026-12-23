@@ -94,29 +94,11 @@ begin
 end
 $$;
 
-create or replace function public.join_space(p_code text, p_name text)
-returns void
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  v_id uuid;
-begin
-  if auth.uid() is null then raise exception 'URI_SIGNIN'; end if;
-  if exists (select 1 from public.members where user_id = auth.uid()) then raise exception 'URI_ALREADY'; end if;
-  if coalesce(trim(p_name), '') = '' then raise exception 'URI_INPUT'; end if;
-  select id into v_id from public.spaces where code = upper(trim(p_code)) for update;
-  if v_id is null then raise exception 'URI_BAD_CODE'; end if;
-  if (select count(*) from public.members where space_id = v_id) >= 2 then raise exception 'URI_FULL'; end if;
-  insert into public.members (space_id, user_id, name) values (v_id, auth.uid(), left(trim(p_name), 10));
-end
-$$;
+-- 초대 코드로 들어가기(join_space)는 security2.sql 에 있다. (5번 틀리면 잠그는 규칙이 붙은 새 버전)
+-- 이 파일 다음에 security2.sql 도 꼭 실행한다.
 
 revoke execute on function public.create_space(text, date) from public, anon;
-revoke execute on function public.join_space(text, text) from public, anon;
 grant execute on function public.create_space(text, date) to authenticated;
-grant execute on function public.join_space(text, text) to authenticated;
 
 -- 4) 사진 보관함: 비공개, 우리 공간 폴더만 열 수 있다 --------------------------
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)

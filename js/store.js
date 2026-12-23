@@ -1,7 +1,7 @@
 // 자료 보관 담당. 인터넷 보관소(Supabase)에 저장하고, 로그인한 두 사람만 열 수 있다.
 // 잠금 규칙은 supabase/setup.sql 에 있다.
 
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=45';
 
 // 신호가 약할 때 응답을 끝없이 기다리다 앱이 멈추지 않도록 시간을 정해 둔다. (사진은 넉넉히)
 const timed = (url, opt = {}) => {
@@ -177,8 +177,14 @@ export const store = {
     else if (i >= 0) items.splice(i, 1);
   },
 
-  async signUp(email, password) {
-    const data = ok(await sb.auth.signUp({ email, password }));
+  // 개인정보 안내에 동의했는지. 동의한 안내문 번호를 계정에 적어 둔다.
+  agreedTo(v) { return !!user && Number((user.user_metadata || {}).policy || 0) >= v; },
+  async agree(v) {
+    const data = ok(await sb.auth.updateUser({ data: { policy: v, agreed_at: new Date().toISOString() } }));
+    user = data.user;
+  },
+  async signUp(email, password, policy) {
+    const data = ok(await sb.auth.signUp({ email, password, options: { data: { policy, agreed_at: new Date().toISOString() } } }));
     if (!data.session) return false; // 확인 메일을 눌러야 하는 설정
     user = data.session.user;
     await this.load();
@@ -205,6 +211,7 @@ export const store = {
   async unlockJoin() { return ok(await sb.rpc('unlock_join')) === true; },
   // 탈퇴. 방에 나 혼자였으면 사진 파일까지 지운다. 애인이 남아 있으면 방과 기록은 애인에게 남는다.
   async deleteAccount() {
+    await this.load(); // 방금 애인이 들어왔을 수 있으니, 지금 방에 누가 있는지 다시 확인한다
     if (space && members.length < 2) {
       for (;;) {
         const list = ok(await sb.storage.from('photos').list(space.id, { limit: 100 }));
