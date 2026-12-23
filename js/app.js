@@ -1,7 +1,7 @@
-import { store, photos } from './store.js?v=43';
-import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=43';
-import { MAP_VIEW, MAP_UNITS } from './korea.js?v=43';
-import { WORLD_VIEW, WORLD } from './world.js?v=43';
+import { store, photos } from './store.js?v=44';
+import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=44';
+import { MAP_VIEW, MAP_UNITS } from './korea.js?v=44';
+import { WORLD_VIEW, WORLD } from './world.js?v=44';
 
 const $app = document.getElementById('app');
 const S = () => store.state;
@@ -141,6 +141,8 @@ const I = {
   check: '<path d="M5 12l5 5 9-10"/>',
   list: '<path d="M4 7l2 2 3-3M4 15l2 2 3-3M13 8h7M13 16h7"/>',
   x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
+  heart: '<path d="M12 20s-7-4.6-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.4-7 10-7 10z"/>',
   out: '<path d="M14 5h5v5M19 5l-8 8M11 6H6a1 1 0 00-1 1v11a1 1 0 001 1h11a1 1 0 001-1v-5"/>',
   pencil: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',
@@ -253,7 +255,7 @@ const nav = (cur) => `<nav class="nav" aria-label="주 메뉴">${NAV.map((n) => 
 const backBar = (title, backTo, right = '') => `<div class="row"><a class="iconbtn" href="#/${backTo}" aria-label="뒤로">${I.svg(I.back)}</a><div class="h2 grow">${esc(title)}</div>${right}</div>`;
 
 /* ---------- 화면 그리기와 전환 ---------- */
-const DEPTH = { cal: 1, memos: 1, event: 2, memo: 2, chat: 0, home: 0, bucket: 0, records: 0, map: 0, travel: 0, settings: 1, add: 1, item: 1, write: 2 };
+const DEPTH = { cal: 1, memos: 1, event: 2, memo: 2, chat: 0, home: 0, bucket: 0, records: 0, map: 0, travel: 0, settings: 1, add: 1, item: 1, write: 2, search: 1, keeps: 1, year: 1 };
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const buzz = (ms = 8) => { try { if (navigator.vibrate) navigator.vibrate(ms); } catch { /* 지원 안 함 */ } };
 const scrollMemo = {};
@@ -444,7 +446,7 @@ function quickSheet() {
   requestAnimationFrame(() => el.classList.add('show'));
   el.querySelector('a').focus();
 }
-function viewPhotos(ids, index) {
+function viewPhotos(ids, index, caps) {
   const back = document.activeElement;
   const el = document.createElement('div');
   el.className = 'viewer';
@@ -452,8 +454,17 @@ function viewPhotos(ids, index) {
   el.setAttribute('aria-modal', 'true');
   el.setAttribute('aria-label', '사진 크게 보기');
   el.innerHTML = `<div class="vrow">${ids.map((p, i) => `<div class="vcell"><img data-photo="${p}" alt="사진 ${i + 1}"></div>`).join('')}</div>
-    <div class="vtop"><div class="vcount" aria-live="polite">${index + 1} / ${ids.length}</div><button class="iconbtn" data-close aria-label="닫기">${I.svg(I.x, 20, 2.2)}</button></div>`;
+    <div class="vtop"><div class="vcount" aria-live="polite">${index + 1} / ${ids.length}</div><button class="iconbtn" data-close aria-label="닫기">${I.svg(I.x, 20, 2.2)}</button></div>${caps ? '<a class="vcap"></a>' : ''}`;
   const row = el.querySelector('.vrow');
+  const cells = [...row.children];
+  // 보고 있는 사진과 그 앞뒤만 받아 온다. (앨범은 사진이 많다)
+  const show = (i) => {
+    for (let k = i - 1; k <= i + 2; k++) { const c = cells[k]; if (c && !c.dataset.h) { c.dataset.h = '1'; hydratePhotos(c); } }
+    el.querySelector('.vcount').textContent = `${i + 1} / ${ids.length}`;
+    const cap = caps && caps[i];
+    const box = el.querySelector('.vcap');
+    if (box && cap) { box.href = '#/item/' + cap.id; box.innerHTML = `<b>${esc(cap.t)}</b><span>${esc(cap.s)} · 눌러서 기록 보기</span>`; }
+  };
   const close = () => {
     document.removeEventListener('keydown', onKey);
     el.classList.remove('show');
@@ -466,13 +477,15 @@ function viewPhotos(ids, index) {
     if (e.key === 'ArrowLeft') row.scrollBy({ left: -row.clientWidth, behavior: 'smooth' });
     if (e.key === 'Tab') { e.preventDefault(); el.querySelector('[data-close]').focus(); }
   };
-  el.addEventListener('click', (e) => { if (e.target.closest('[data-close]') || e.target.classList.contains('vcell')) close(); });
+  el.addEventListener('click', (e) => { if (e.target.closest('[data-close]') || e.target.closest('.vcap') || e.target.classList.contains('vcell')) close(); });
+  let cur = index;
   row.addEventListener('scroll', () => {
-    el.querySelector('.vcount').textContent = `${Math.round(row.scrollLeft / row.clientWidth) + 1} / ${ids.length}`;
+    const i = Math.max(0, Math.min(ids.length - 1, Math.round(row.scrollLeft / row.clientWidth)));
+    if (i !== cur) { cur = i; show(i); }
   }, { passive: true });
   document.addEventListener('keydown', onKey);
   document.body.appendChild(el);
-  hydratePhotos(el);
+  show(index);
   row.scrollLeft = row.clientWidth * index;
   requestAnimationFrame(() => el.classList.add('show'));
   el.querySelector('[data-close]').focus();
@@ -557,6 +570,9 @@ function initFormInner(r) {
     };
   } else if (r.name === 'item') {
     ui.form = { comment: '' };
+  } else if (r.name === 'search') {
+    ui.form = { q: ui.searchQ || '' };
+    setTimeout(searchChat, 0);
   } else if (r.name === 'settings' && s) {
     ui.form = { name: s.myName, start: s.start };
   } else {
@@ -677,10 +693,29 @@ function reminder() {
   if (!old.length) return null;
   return old[Math.floor(dayDiff(today(), new Date(2024, 0, 1)) % old.length)];
 }
+// 지난 추억 꺼내 보기: 몇 년 전 오늘 → 몇 년 전 이맘때 → 그것도 없으면 한 달 넘은 기록 중 하루에 하나
+function lookback() {
+  const t = today();
+  const list = doneItems().filter((r) => dayDiff(t, parseYmd(r.record.date)) >= 30);
+  if (!list.length) return null;
+  const info = (r) => {
+    const d = parseYmd(r.record.date);
+    const y = Math.round(dayDiff(t, d) / 365.25);
+    if (y < 1) return null;
+    return { y, off: Math.abs(dayDiff(t, new Date(d.getFullYear() + y, d.getMonth(), d.getDate()))) };
+  };
+  const hit = list.map((r) => [r, info(r)]).filter(([, i]) => i && i.off <= 3).sort((x, y) => x[1].off - y[1].off || x[1].y - y[1].y)[0];
+  if (hit) return { it: hit[0], label: `${hit[1].y}년 전 ${hit[1].off === 0 ? '오늘' : '이맘때'}` };
+  const withPhoto = list.filter((r) => r.record.photos.length);
+  const pool = withPhoto.length ? withPhoto : list;
+  const it = pool[Math.floor(dayDiff(t, new Date(2024, 0, 1)) % pool.length)];
+  return { it, label: `다시 보는 추억 · ${ago(parseYmd(it.record.date).getTime())}` };
+}
 views.home = () => {
   const s = S().settings;
   const t = together();
   const rm = reminder();
+  const lb = lookback();
   const recs = doneItems().slice(0, 6);
   const wants = bucketItems().sort((x, y) => y.createdAt - x.createdAt).slice(0, 4);
   const today = ymd(new Date());
@@ -688,7 +723,7 @@ views.home = () => {
   return `<div class="scroll home">
     <div class="between">
       <div class="couple">${esc(s.names[0])} &amp; ${esc(s.names[1])}</div>
-      <a class="meav" href="#/settings" aria-label="설정 · 둘만 보는 공간"><img src="img/icon-192.png" alt=""></a>
+      <div class="row" style="gap:10px"><a class="iconbtn" href="#/search" aria-label="찾기">${I.svg(I.search)}</a><a class="meav" href="#/settings" aria-label="설정 · 둘만 보는 공간"><img src="img/icon-192.png" alt=""></a></div>
     </div>
     <div class="rule" aria-hidden="true"></div>
     <div class="herorow">
@@ -704,6 +739,10 @@ views.home = () => {
       <div class="col grow" style="gap:2px"><div class="k">예전에 여기 가고 싶어 했어요</div><div class="t">${esc(rm.title)}</div><div class="m">${ago(rm.createdAt)} ${esc(nameOf(rm.by))}님이 담았어요 · ${esc(placeLabel(rm))}</div></div>
       ${I.svg(I.next, 18)}
     </a>` : ''}
+    ${lb ? `<a class="lookback${lb.it.record.photos.length ? '' : ' plain'}" href="#/item/${lb.it.id}">
+      ${lb.it.record.photos.length ? `<span class="ph"><img data-photo="${coverOf(lb.it.record)}" alt=""></span>` : ''}
+      <span class="cap"><span class="k">${esc(lb.label)}</span><span class="t one">${esc(lb.it.title)}</span><span class="m one">${fullDate(lb.it.record.date)}${lb.it.record.line ? ' · ' + esc(lb.it.record.line) : ''}</span></span>
+    </a>` : ''}
     ${soon.length ? `<section class="sec"><div class="sechead"><h2>다가오는 일정</h2><a href="#/cal">전체 보기 ${I.svg(I.next, 16)}</a></div>
       ${soon.map((e) => `<a class="plain-row" href="#/event/${e.id}"><span class="dd sm">${dday(e.date)}</span><span class="col grow" style="gap:0;min-width:0"><span class="t one">${esc(e.title)}</span><span class="sub one">${dText(e.date)} · ${timeText(e.time)}</span></span></a>`).join('')}</section>` : ''}
     <section class="sec"><div class="sechead"><h2>우리의 추억</h2><a href="#/records">전체 보기 ${I.svg(I.next, 16)}</a></div>
@@ -717,6 +756,8 @@ views.home = () => {
     <section class="sec">
       <a class="plain-row" href="#/cal"><span class="lead">${I.svg(I.cal, 22, 1.7)}</span><span class="t grow">캘린더</span>${I.svg(I.next, 18)}</a>
       <a class="plain-row" href="#/memos"><span class="lead">${I.svg(I.memo, 22, 1.7)}</span><span class="t grow">같이 쓰는 메모</span>${I.svg(I.next, 18)}</a>
+      <a class="plain-row" href="#/keeps"><span class="lead">${I.svg(I.heart, 22, 1.7)}</span><span class="t grow">간직한 말</span>${I.svg(I.next, 18)}</a>
+      <a class="plain-row" href="#/year"><span class="lead">${I.svg(I.list, 22, 1.7)}</span><span class="t grow">한 해 돌아보기</span>${I.svg(I.next, 18)}</a>
     </section>
   </div>${nav('home')}`;
 };
@@ -894,6 +935,7 @@ function chatParts() {
   const list = S().msgs;
   if (!list.length) return ['<div class="empty"><img src="img/cafe.png" alt=""><div class="h2">아직 대화가 없어요</div><div class="body">둘만 보는 방이에요. 첫 메시지를 보내 보세요.</div></div>'];
   let day = '';
+  const kept = new Set(keeps().map((k) => k.id));
   return list.flatMap((m, i) => {
     const mine = m.by === me();
     const d = dayText(m.at);
@@ -905,16 +947,17 @@ function chatParts() {
     const body = esc(m.text).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
     return [...head, `<div class="msg${mine ? ' me' : ''}${m.pending ? ' pending' : ''}">
       ${mine && lastOfMinute ? `<time>${hm(m.at)}</time>` : ''}
-      <div class="mb"><span class="sr">${esc(nameOf(m.by))}: </span><div class="b"${!m.pending ? ` data-mid="${esc(m.id)}" tabindex="0" role="button" aria-label="${esc(m.text.slice(0, 40))}. 꾹 누르면 ${mine ? '복사·고치기·지우기' : '복사'}"` : ''}>${body}</div>${m.edited ? '<span class="edited">수정됨</span>' : ''}${urls.length ? `<button class="pill" data-act="chat-save" data-arg="${esc(urls[0])}">${I.svg(I.plus, 14, 2.2)}버킷에 담기</button>` : ''}</div>
+      <div class="mb"><span class="sr">${esc(nameOf(m.by))}: </span><div class="b"${!m.pending ? ` data-mid="${esc(m.id)}" tabindex="0" role="button" aria-label="${esc(m.text.slice(0, 40))}. 꾹 누르면 ${mine ? '복사·간직하기·고치기·지우기' : '복사·간직하기'}"` : ''}>${body}</div>${m.edited ? '<span class="edited">수정됨</span>' : ''}${kept.has(keepId(m.id)) ? '<span class="edited keptmark">간직함</span>' : ''}${urls.length ? `<button class="pill" data-act="chat-save" data-arg="${esc(urls[0])}">${I.svg(I.plus, 14, 2.2)}버킷에 담기</button>` : ''}</div>
       ${!mine && lastOfMinute ? `<time>${hm(m.at)}</time>` : ''}
     </div>`];
   });
 }
 // 내 메시지를 누르면 뜨는 창: 고치기 · 지우기
-function msgSheet(id) {
-  const m = S().msgs.find((x) => x.id === id);
+function msgSheet(ref) {
+  const m = typeof ref === 'string' ? S().msgs.find((x) => x.id === ref) : ref;
   if (!m) return;
-  const mine = m.by === me();
+  const id = m.id;
+  const mine = m.by === me() && route().name === 'chat' && S().msgs.includes(m); // 고치기·지우기는 대화 화면에서만
   buzz(10);
   const el = document.createElement('div');
   el.className = 'sheetwrap';
@@ -922,6 +965,7 @@ function msgSheet(id) {
     <div class="grab" aria-hidden="true"></div>
     <div class="body msgpeek">${esc(m.text)}</div>
     <button class="btn light" data-do="copy">복사</button>
+    <button class="btn light" data-do="keep">${isKept(id) ? '간직한 말에서 빼기' : '간직하기'}</button>
     ${mine ? '<button class="btn light" data-do="edit">고치기</button><button class="btn dangerbtn" data-do="del">지우기</button>' : ''}
     <button class="btn light" data-do="no">닫기</button>
   </div>`;
@@ -947,6 +991,10 @@ function msgSheet(id) {
     if (b.dataset.do === 'copy') {
       try { await navigator.clipboard.writeText(m.text); toast('복사했어요'); }
       catch { toast('복사하지 못했어요'); }
+    }
+    if (b.dataset.do === 'keep') {
+      try { await toggleKeep(m); const n = route().name; if (n === 'chat') drawChat(); else if (n === 'search') drawSearch(); else render(); }
+      catch (err) { toast(friendly(err)); }
     }
     if (b.dataset.do === 'edit') chatEdit(id);
     if (b.dataset.do === 'del') {
@@ -1069,7 +1117,7 @@ function paintDot() {
 views.chat = () => `<div class="scroll chat">
     <div class="between" style="align-items:flex-end">
       <div class="col" style="gap:2px"><div class="brand">우리의기록</div><h1 class="h1">대화</h1></div>
-      <span class="pill">${I.svg(I.lock, 16)}둘만 보는 방</span>
+      <div class="row" style="gap:6px;flex-wrap:wrap;justify-content:flex-end"><a class="pill" href="#/keeps">${I.svg(I.heart, 16)}간직한 말</a><span class="pill">${I.svg(I.lock, 16)}둘만 보는 방</span></div>
     </div>
     ${push.on ? '' : `<div class="pushask">${push.denied ? '<span>폰 설정에서 이 앱의 알림이 막혀 있어요. 풀어야 새 메시지 알림이 와요.</span>' : push.can ? '<span>알림이 꺼져 있어요. 켜야 새 메시지를 알려 드려요.</span><button class="pill" data-act="push-on">알림 켜기</button>' : '<span>이 화면에서는 알림을 켤 수 없어요. 아이폰은 사파리 공유 버튼 → 홈 화면에 추가로 설치한 앱에서 켜 주세요.</span>'}</div>`}
     <div id="chatlist" role="log" aria-label="대화 내용">${chatParts().join('')}</div>
@@ -1311,8 +1359,169 @@ views.write = (id) => {
 };
 
 /* ---------- 데이트 기록 ---------- */
+/* ---------- 간직한 말 (대화에서 골라 따로 남긴 말) ---------- */
+const keeps = () => S().items.filter((i) => i.type === 'keep').sort((a, b) => b.at - a.at);
+const keepId = (mid) => 'keep-' + String(mid).replace(/^msg-/, '');
+const isKept = (mid) => !!findItem(keepId(mid));
+async function toggleKeep(m) {
+  const id = keepId(m.id);
+  if (findItem(id)) { await store.removeItem(id); toast('간직한 말에서 뺐어요'); return; }
+  await store.saveItem({ id, type: 'keep', text: m.text, by: m.by, at: m.at, keptBy: me(), keptAt: Date.now() });
+  toast('간직했어요');
+}
+views.keeps = () => {
+  const list = keeps();
+  return `<div class="scroll">
+    ${backBar('간직한 말', 'home')}
+    ${list.length ? `<div class="sub">대화에서 골라 둔 말 <span class="strong">${list.length}</span>개. 대화에서 지워져도 여기에는 남아요.</div>
+      ${list.map((k) => `<div class="keep${isWarm(k.by) ? ' b' : ''}"><div class="q serif">${esc(k.text)}</div><div class="between"><span class="sub">${esc(nameOf(k.by))} · ${fullDate(ymd(new Date(k.at)))}</span><button class="pill" data-act="keep-drop" data-arg="${esc(k.id)}">빼기</button></div></div>`).join('')}`
+      : `<div class="empty"><img src="img/cafe.png" alt=""><div class="h2">아직 간직한 말이 없어요</div><div class="body">대화에서 마음에 남는 말풍선을 꾹 누르고 "간직하기"를 눌러 보세요.</div><a class="btn sm" href="#/chat">대화로 가기</a></div>`}
+  </div>`;
+};
+
+/* ---------- 찾기 (기록·가고 싶은 곳·일정·메모·간직한 말·대화) ---------- */
+const searchHits = { q: '', list: [], fail: '', timer: 0 };
+// 찾은 낱말 둘레만 잘라서, 낱말은 색을 칠해 보여 준다.
+function snip(text, q) {
+  const s = String(text || '').replace(/\s+/g, ' ');
+  const i = s.toLowerCase().indexOf(q.toLowerCase());
+  if (i < 0) return esc(s.slice(0, 70));
+  const a = Math.max(0, i - 18);
+  const z = i + q.length;
+  return (a ? '…' : '') + esc(s.slice(a, i)) + '<mark>' + esc(s.slice(i, z)) + '</mark>' + esc(s.slice(z, z + 50)) + (s.length > z + 50 ? '…' : '');
+}
+function searchLocal(q) {
+  const low = q.toLowerCase();
+  const has = (...xs) => xs.find((x) => x && String(x).toLowerCase().includes(low));
+  const out = { recs: [], wants: [], evs: [], notes: [], kept: [] };
+  for (const it of S().items) {
+    if (it.status) {
+      const hit = has(it.title, it.record && it.record.line, it.note, it.area, it.country, it.region, it.kind, ...(it.comments || []).map((c) => c.text));
+      if (hit) (it.status === 'done' ? out.recs : out.wants).push([it, hit]);
+    } else if (it.type === 'event') { const hit = has(it.title, it.note); if (hit) out.evs.push([it, hit]); }
+    else if (it.type === 'memo') { const hit = has(it.title, it.text); if (hit) out.notes.push([it, hit]); }
+    else if (it.type === 'keep') { const hit = has(it.text); if (hit) out.kept.push([it, hit]); }
+  }
+  out.recs.sort((x, y) => (x[0].record.date < y[0].record.date ? 1 : -1));
+  out.wants.sort((x, y) => y[0].createdAt - x[0].createdAt);
+  out.evs.sort((x, y) => (x[0].date < y[0].date ? 1 : -1));
+  out.notes.sort((x, y) => y[0].updatedAt - x[0].updatedAt);
+  out.kept.sort((x, y) => y[0].at - x[0].at);
+  return out;
+}
+function searchBody() {
+  const q = (ui.form.q || '').trim();
+  if (!q) return '<div class="empty"><div class="body">기록, 가고 싶은 곳, 일정, 메모, 대화에서 한 번에 찾아요.<br>가게 이름이나 동네, 기억나는 낱말을 적어 보세요.</div></div>';
+  const r = searchLocal(q);
+  const row = (href, ic, warm, title, sub, hit) => `<a class="item" href="#/${href}"><div class="badge${warm ? ' warm' : ''}">${I.svg(ic, 20)}</div><div class="col grow" style="gap:2px;min-width:0"><div class="t one" style="font-weight:700">${snip(title, q)}</div><div class="sub one">${esc(sub)}</div>${hit !== title ? `<div class="sub two">${snip(hit, q)}</div>` : ''}</div></a>`;
+  const sec = (name, rows) => (rows.length ? `<div class="label">${name} ${rows.length}</div>${rows.join('')}` : '');
+  const parts = [
+    sec('데이트 기록', r.recs.map(([it, h]) => row('item/' + it.id, I.camera, true, it.title, `${fullDate(it.record.date)} · ${placeLabel(it)}`, h))),
+    sec('가고 싶은 곳', r.wants.map(([it, h]) => row('item/' + it.id, I.bucket, false, it.title, `${placeLabel(it)} · ${it.kind}`, h))),
+    sec('일정', r.evs.map(([it, h]) => row('event/' + it.id, I.cal, false, it.title, dText(it.date), h))),
+    sec('메모', r.notes.map(([it, h]) => row('memo/' + it.id, I.memo, true, it.title, `${nameOf(it.updatedBy)} · ${ago(it.updatedAt)}`, h))),
+    sec('간직한 말', r.kept.map(([it, h]) => row('keeps', I.heart, isWarm(it.by), it.text, `${nameOf(it.by)} · ${fullDate(ymd(new Date(it.at)))}`, it.text))),
+  ];
+  const local = r.recs.length + r.wants.length + r.evs.length + r.notes.length + r.kept.length;
+  let chat;
+  if (q.length < 2) chat = '<div class="sub">대화는 두 글자부터 찾아요.</div>';
+  else if (searchHits.fail === q) chat = '<div class="label">대화</div><div class="sub">대화는 지금 찾지 못했어요. 인터넷 연결을 확인해 주세요.</div>';
+  else if (searchHits.q !== q) chat = '<div class="label">대화</div><div class="sub" role="status">대화에서 찾는 중이에요…</div>';
+  else chat = sec('대화', searchHits.list.map((m) => `<button class="item hit" data-act="hit-msg" data-arg="${esc(m.id)}"><div class="badge${isWarm(m.by) ? ' warm' : ''}">${I.svg(I.chat, 20)}</div><div class="col grow" style="gap:2px;min-width:0"><div class="sub one">${esc(nameOf(m.by))} · ${fullDate(ymd(new Date(m.at)))} ${hm(m.at)}</div><div class="t two">${snip(m.text, q)}</div></div></button>`))
+    + (searchHits.list.length >= 60 ? '<div class="sub">대화는 최근 60개까지만 보여 줘요. 낱말을 더 길게 적으면 좁혀져요.</div>' : '');
+  const done = q.length < 2 || searchHits.q === q || searchHits.fail === q;
+  if (!local && done && !(searchHits.q === q && searchHits.list.length)) return `<div class="empty"><div class="body">"${esc(q)}" 찾은 게 없어요.<br>다른 낱말로 찾아 보세요.</div></div>${q.length < 2 ? chat : ''}`;
+  return parts.join('') + chat;
+}
+function drawSearch() {
+  const box = document.getElementById('sres');
+  if (box) box.innerHTML = searchBody();
+}
+function searchChat() {
+  const q = (ui.form.q || '').trim();
+  clearTimeout(searchHits.timer);
+  if (q.length < 2 || q === searchHits.q) return;
+  searchHits.timer = setTimeout(async () => {
+    let list = null;
+    try { list = await store.searchMsgs(q); } catch { /* 아래에서 알린다 */ }
+    if ((ui.form.q || '').trim() !== q || route().name !== 'search') return;
+    if (list) { searchHits.q = q; searchHits.list = list; searchHits.fail = ''; }
+    else { searchHits.q = ''; searchHits.fail = q; }
+    drawSearch();
+  }, 350);
+}
+views.search = () => `<div class="scroll">
+    ${backBar('찾기', 'home')}
+    <label class="field"><span class="sr">찾을 말</span><input class="input" type="search" name="q" value="${esc(ui.form.q || '')}" maxlength="40" placeholder="예: 소금빵, 안동, 생일" autocomplete="off" enterkeyhint="search"></label>
+    <div id="sres" class="col" style="gap:10px">${searchBody()}</div>
+  </div>`;
+
+/* ---------- 한 해 돌아보기 ---------- */
+views.year = (arg) => {
+  const all = doneItems();
+  const years = [...new Set(all.map((r) => r.record.date.slice(0, 4)))].sort().reverse();
+  if (!years.length) return `<div class="scroll">${backBar('한 해 돌아보기', 'home')}<div class="empty"><img src="img/camp.png" alt=""><div class="h2">아직 돌아볼 기록이 없어요</div><div class="body">다녀온 곳을 기록하면 한 해를 정리해서 보여 드려요.</div><a class="btn sm" href="#/write">${I.svg(I.plus, 18, 2.2)}기록하기</a></div></div>`;
+  const y = years.includes(arg) ? arg : years[0];
+  const list = all.filter((r) => r.record.date.startsWith(y));
+  const rank = (keyOf) => { const m = new Map(); list.forEach((r) => { const k = keyOf(r); if (k) m.set(k, (m.get(k) || 0) + 1); }); return [...m.entries()].sort((p, q) => q[1] - p[1]).slice(0, 3); };
+  const places = rank((r) => (r.region === '해외' ? r.country || '해외' : r.casual ? r.area || r.region : (UNIT[unitKey(r)] || {}).n || r.region));
+  const kinds = rank((r) => (r.casual ? '소소한 데이트' : r.kind));
+  const months = Array.from({ length: 12 }, (_, i) => list.filter((r) => Number(r.record.date.slice(5, 7)) === i + 1).length);
+  const top = Math.max(...months);
+  const nights = list.reduce((n, r) => n + (r.record.nights || 0), 0);
+  const shots = list.reduce((n, r) => n + r.record.photos.length, 0);
+  const abroad = new Set(list.filter((r) => r.region === '해외').map((r) => countryKey(r) || r.country)).size;
+  const kept = keeps().filter((k) => String(new Date(k.at).getFullYear()) === y).length;
+  const covers = list.filter((r) => r.record.photos.length).slice(0, 6);
+  const first = list[list.length - 1];
+  const last = list[0];
+  const stat = (n, unit, label) => `<div class="stat"><b>${comma(n)}<small>${unit}</small></b><span>${label}</span></div>`;
+  const ranks = (rows, unit) => rows.map(([k, n], i) => `<div class="rank"><span class="no">${i + 1}</span><span class="t one">${esc(k)}</span><span class="c">${n}${unit}</span></div>`).join('');
+  return `<div class="scroll">
+    ${backBar('한 해 돌아보기', 'home')}
+    ${years.length > 1 ? `<div class="chips scrollx" style="flex:none">${years.map((v) => `<a class="chip${v === y ? ' on' : ''}" href="#/year/${v}"${v === y ? ' aria-current="page"' : ''}>${v}년</a>`).join('')}</div>` : ''}
+    <div class="yhero"><div class="y">${y}년의 우리</div><div class="big serif">함께 ${comma(list.length)}곳을<br>다녀왔어요</div></div>
+    <div class="stats">
+      ${stat(shots, '장', '남긴 사진')}
+      ${stat(nights, '밤', '여행에서 보낸 밤')}
+      ${stat(months.filter((n) => n).length, '달', '기록을 남긴 달')}
+      ${abroad ? stat(abroad, '나라', '다녀온 해외') : stat(kept, '개', '간직한 말')}
+    </div>
+    <div class="card col" style="gap:12px">
+      <div class="h2">달마다 다녀온 곳</div>
+      <div class="bars" role="img" aria-label="${months.map((n, i) => `${i + 1}월 ${n}곳`).join(', ')}">${months.map((n, i) => `<div class="${n && n === top ? 'top' : ''}"><i style="height:${top ? Math.round((n / top) * 100) : 0}%"></i><span>${i + 1}</span></div>`).join('')}</div>
+      <div class="sub">${top ? `${months.indexOf(top) + 1}월에 가장 많이 다녔어요. (${top}곳)` : ''}</div>
+    </div>
+    <div class="card col" style="gap:4px"><div class="h2" style="margin-bottom:6px">자주 간 곳</div>${ranks(places, '번')}</div>
+    <div class="card col" style="gap:4px"><div class="h2" style="margin-bottom:6px">자주 한 것</div>${ranks(kinds, '번')}</div>
+    ${covers.length ? `<div class="col" style="gap:10px"><div class="h2">${y}년의 사진</div><div class="ygrid">${covers.map((r) => `<a href="#/item/${r.id}" aria-label="${esc(r.title)}"><img data-photo="${coverOf(r.record)}" alt=""></a>`).join('')}</div></div>` : ''}
+    <div class="card col" style="gap:8px">
+      <a class="between" href="#/item/${first.id}"><span class="col" style="gap:0;min-width:0"><span class="sub">첫 기록 · ${mdText(first.record.date)}</span><b class="one">${esc(first.title)}</b></span>${I.svg(I.next, 18)}</a>
+      ${last !== first ? `<a class="between" href="#/item/${last.id}"><span class="col" style="gap:0;min-width:0"><span class="sub">가장 최근 기록 · ${mdText(last.record.date)}</span><b class="one">${esc(last.title)}</b></span>${I.svg(I.next, 18)}</a>` : ''}
+    </div>
+  </div>`;
+};
+
+const recMode = { get: () => (localStorage.getItem('uri.recMode') === 'album' ? 'album' : 'list'), set: (v) => localStorage.setItem('uri.recMode', v) };
+// 사진이 있는 기록의 사진을 날짜 순으로 한 줄로 편다. (앨범에서 넘겨 보기)
+function albumShots() {
+  return doneItems().filter((it) => it.record.photos.length).map((it) => { const c = coverOf(it.record); return { it, ids: [c, ...it.record.photos.filter((p) => p !== c)] }; });
+}
+function albumBody() {
+  const shots = albumShots();
+  if (!shots.length) return '<div class="empty"><div class="body">사진이 들어간 기록이 아직 없어요.<br>기록에 사진을 넣으면 여기에서 크게 넘겨 볼 수 있어요.</div></div>';
+  let cur = '';
+  return `<div class="album">${shots.map(({ it, ids }) => {
+    const yr = it.record.date.slice(0, 4);
+    const head = yr !== cur ? `<div class="month yr">${yr}년</div>` : '';
+    const big = yr !== cur;
+    cur = yr;
+    return `${head}<button class="shot photobtn${big ? ' big' : ''}" data-act="album-open" data-arg="${it.id}" aria-label="${esc(it.title)} 사진 크게 보기"><img data-photo="${ids[0]}" alt=""><span class="cap"><b class="one">${esc(it.title)}</b><span>${mdText(it.record.date)} · ${esc(placeLabel(it))}</span></span>${ids.length > 1 ? `<span class="n">${ids.length}</span>` : ''}</button>`;
+  }).join('')}</div>`;
+}
 views.records = () => {
   const list = doneItems();
+  const mode = recMode.get();
   let cur = '';
   const body = list.map((it) => {
     const d = parseYmd(it.record.date);
@@ -1334,7 +1543,9 @@ views.records = () => {
       <div class="col" style="gap:2px"><div class="brand">우리의기록</div><h1 class="h1">데이트 기록</h1></div>
       <a class="btn sm" href="#/write">${I.svg(I.plus, 18, 2.2)}기록하기</a>
     </div>
-    ${list.length ? `<div class="sub">함께 다녀온 곳 <span class="strong">${list.length}</span>곳</div>${body}`
+    ${list.length ? `<div class="between"><div class="sub">함께 다녀온 곳 <span class="strong">${list.length}</span>곳</div><a class="pill" href="#/year">한 해 돌아보기</a></div>
+      <div class="seg sm" role="group" aria-label="보는 방식">${[['list', '목록'], ['album', '앨범']].map(([v, l]) => `<button type="button" class="${v === mode ? 'on' : ''}" data-act="rec-view" data-arg="${v}" aria-pressed="${v === mode}">${l}</button>`).join('')}</div>
+      ${mode === 'album' ? albumBody() : body}`
       : `<div class="empty"><img src="img/camp.png" alt="캠핑하는 곰과 고양이"><div class="h2">아직 기록이 없어요</div><div class="body">다녀온 곳에 사진과 한 줄을 남겨 보세요.</div><a class="btn sm" href="#/write">${I.svg(I.plus, 18, 2.2)}첫 기록 남기기</a></div>`}
   </div>${nav('records')}`;
 };
@@ -1742,6 +1953,17 @@ const act = {
     go(it.type === 'event' ? 'cal' : 'memos');
   },
   quick: () => quickSheet(),
+  'rec-view': (v) => { recMode.set(v); render(); },
+  'album-open': (id) => {
+    const shots = albumShots();
+    const ids = shots.flatMap((s) => s.ids);
+    const caps = shots.flatMap((s) => s.ids.map(() => ({ id: s.it.id, t: s.it.title, s: fullDate(s.it.record.date) })));
+    const at = shots.findIndex((s) => s.it.id === id);
+    if (at < 0) return;
+    viewPhotos(ids, shots.slice(0, at).reduce((n, s) => n + s.ids.length, 0), caps);
+  },
+  'keep-drop': async (id) => { await store.removeItem(id); toast('간직한 말에서 뺐어요'); render(); },
+  'hit-msg': (id) => { const m = searchHits.list.find((x) => x.id === id); if (m) msgSheet(m); },
   'chat-save': (url) => { sessionStorage.setItem('uri.share', url); go('add'); },
   'view-photo': (i) => {
     const it = findItem(route().arg);
@@ -1877,6 +2099,7 @@ const act = {
   },
   export: async () => {
     const out = JSON.parse(JSON.stringify(S()));
+    out.msgs = await store.allMsgs().catch(() => out.msgs); // 대화는 폰에 받아 둔 최근 것 말고 전체를 담는다
     out.photos = {};
     for (const it of out.items) {
       for (const id of (it.record ? it.record.photos : [])) {
@@ -1904,6 +2127,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('input', (e) => {
   const el = e.target;
   if (el.name && el.type !== 'file' && el.type !== 'password') { ui.form[el.name] = el.value; draftSave(); }
+  if (el.name === 'q' && route().name === 'search') { ui.searchQ = el.value; drawSearch(); searchChat(); return; }
   if (el.name === 'area' && ui.form.region !== '해외' && !ui.form.casual && el.form) {
     const g = guessSido(el.value);
     const sel = el.form.querySelector('select[name=region]');
@@ -2032,7 +2256,7 @@ Promise.all([store.init(), bio.check()])
   });
 
 // 새 버전이 올라왔으면 스스로 새로 받는다. (폰은 예전 파일을 10분쯤 기억하기 때문)
-const VER = 43;
+const VER = 44;
 let verAt = 0;
 async function checkVersion() {
   if (Date.now() - verAt < 60000) return;

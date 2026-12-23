@@ -151,6 +151,24 @@ export const store = {
     if (i >= 0) msgs.splice(i, 1);
     saveSnap();
   },
+  // 대화에서 낱말 찾기. 폰에 받아 둔 최근 것뿐 아니라 보관소에 있는 전체에서 찾는다.
+  async searchMsgs(q) {
+    if (!space) return [];
+    const pat = '%' + q.replace(/[\\%_]/g, '\\$&') + '%';
+    const rows = ok(await sb.from('items').select('data').like('id', 'msg-%').ilike('data->>text', pat).order('updated_at', { ascending: false }).limit(60));
+    return rows.map((r) => r.data).sort((a, b) => b.at - a.at);
+  },
+  // 대화 전체 (자료 내려받기용). 1000개씩 끊어 받는다.
+  async allMsgs() {
+    if (!space) return [];
+    const out = [];
+    for (let from = 0; ; from += 1000) {
+      const rows = ok(await sb.from('items').select('data').like('id', 'msg-%').order('id').range(from, from + 999));
+      out.push(...rows.map((r) => r.data));
+      if (rows.length < 1000) break;
+    }
+    return out.sort((a, b) => a.at - b.at);
+  },
   async refreshItem(id) {
     const row = ok(await sb.from('items').select('data').eq('id', id).maybeSingle());
     const i = items.findIndex((x) => x.id === id);
