@@ -1,7 +1,7 @@
-import { store, photos } from './store.js?v=42';
-import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=42';
-import { MAP_VIEW, MAP_UNITS } from './korea.js?v=42';
-import { WORLD_VIEW, WORLD } from './world.js?v=42';
+import { store, photos } from './store.js?v=43';
+import { SIDO, KINDS, CONTINENTS, LANDS, TASTES, PLACES, CITY } from './data.js?v=43';
+import { MAP_VIEW, MAP_UNITS } from './korea.js?v=43';
+import { WORLD_VIEW, WORLD } from './world.js?v=43';
 
 const $app = document.getElementById('app');
 const S = () => store.state;
@@ -581,21 +581,40 @@ const inviteCard = () => `
     <div class="between"><div class="num" style="font-size:22px;font-weight:700;letter-spacing:2px">${esc(S().settings.code)}</div><button class="btn sm light" data-act="copy-code">코드 복사</button></div>
   </div>`;
 
+const codeField = '<label class="field"><span>확인 코드</span><input class="input" name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="메일로 받은 숫자"></label>';
 views.auth = () => {
   const f = ui.form;
-  const up = ui.authMode === 'up';
+  const m = ui.authMode;
+  const up = m === 'up';
+  const head = (sub) => `<img class="hero" src="img/room.png" alt="소파에 나란히 앉은 고양이와 곰">
+    <div class="col"><h1 class="h1">우리의기록</h1><div class="sub">${sub}</div></div>`;
+  const msgs = `${ui.info ? `<div class="note" role="status">${esc(ui.info)}</div>` : ''}${ui.err ? `<div class="err" role="alert">${esc(ui.err)}</div>` : ''}`;
+  const emailField = `<label class="field"><span>이메일</span><input class="input" type="email" name="email" value="${esc(f.email || '')}" autocomplete="email" inputmode="email" placeholder="name@example.com"></label>`;
+  if (m === 'reset') return `<div class="scroll">
+    ${head('가입한 이메일을 적으면 확인 코드를 보내 드려요.')}
+    <form data-form="reset" class="col" style="gap:12px" novalidate>${emailField}${msgs}<button class="btn" type="submit">확인 코드 받기</button></form>
+    <button class="btn text" data-act="auth-go" data-arg="in" style="align-self:center">로그인으로 돌아가기</button>
+  </div>`;
+  if (m === 'reset2') return `<div class="scroll">
+    ${head(`${esc(f.email || '')} 로 보낸 확인 코드와 새 비밀번호를 적어 주세요.`)}
+    <form data-form="reset2" class="col" style="gap:12px" novalidate>
+      ${codeField}
+      <label class="field"><span>새 비밀번호</span><input class="input" type="password" name="pass" autocomplete="new-password" placeholder="8글자 이상"></label>
+      ${msgs}<button class="btn" type="submit">비밀번호 바꾸기</button>
+    </form>
+    <button class="btn text" data-act="auth-go" data-arg="reset" style="align-self:center">코드 다시 받기</button>
+  </div>`;
   return `<div class="scroll">
-    <img class="hero" src="img/room.png" alt="소파에 나란히 앉은 고양이와 곰">
-    <div class="col"><h1 class="h1">우리의기록</h1><div class="sub">${up ? '처음이면 계정을 하나 만들어요. 두 사람이 각자 만들어요.' : '로그인하면 우리 기록이 열려요.'}</div></div>
+    ${head(up ? '처음이면 계정을 하나 만들어요. 두 사람이 각자 만들어요.' : '로그인하면 우리 기록이 열려요.')}
     ${privacyCard()}
     <form data-form="auth" class="col" style="gap:12px" novalidate>
-      <label class="field"><span>이메일</span><input class="input" type="email" name="email" value="${esc(f.email || '')}" autocomplete="email" inputmode="email" placeholder="name@example.com"></label>
+      ${emailField}
       <label class="field"><span>비밀번호</span><input class="input" type="password" name="pass" autocomplete="${up ? 'new-password' : 'current-password'}" placeholder="${up ? '8글자 이상' : '비밀번호'}"></label>
-      ${ui.info ? `<div class="note" role="status">${esc(ui.info)}</div>` : ''}
-      ${ui.err ? `<div class="err" role="alert">${esc(ui.err)}</div>` : ''}
+      ${msgs}
       <button class="btn" type="submit">${up ? '가입하기' : '로그인'}</button>
     </form>
     <button class="btn text" data-act="auth-mode" style="align-self:center">${up ? '이미 계정이 있어요 · 로그인' : '처음이에요 · 가입하기'}</button>
+    ${up ? '' : '<button class="btn text" data-act="auth-go" data-arg="reset" style="align-self:center">비밀번호를 잊었어요</button>'}
   </div>`;
 };
 
@@ -607,9 +626,25 @@ views.lock = () => `<div class="scroll">
     <button class="btn text" data-act="bio-fallback" style="align-self:center">비밀번호로 다시 로그인</button>
   </div>`;
 
+// 초대 코드 잠금이 풀리는 시각(잠겨 있지 않으면 0)
+const joinLock = () => { const t = Number(sessionStorage.getItem('uri.joinLock') || 0); return t > Date.now() ? t : 0; };
 views.space = () => {
   const f = ui.form;
   const join = ui.spaceMode === 'join';
+  const lock = joinLock();
+  if (join && lock) return `<div class="scroll">
+    <div class="col"><h1 class="h1 s">잠시 잠겼어요</h1><div class="sub">초대 코드를 5번 틀려서 들어가기를 잠갔어요. 다른 사람이 코드를 마구 넣어 보는 걸 막기 위해서예요.</div></div>
+    <div class="note">이메일로 본인 확인을 하면 바로 풀려요. 그냥 두어도 ${hm(lock)}에 저절로 풀려요.</div>
+    ${ui.unlockSent ? `<form data-form="unlock" class="col" style="gap:12px" novalidate>
+      <div class="sub">${esc(store.user.email)} 로 확인 코드를 보냈어요.</div>
+      ${codeField}
+      ${ui.err ? `<div class="err" role="alert">${esc(ui.err)}</div>` : ''}
+      <button class="btn" type="submit">확인하고 잠금 풀기</button>
+    </form><button class="btn text" data-act="unlock-send" style="align-self:center">코드 다시 받기</button>`
+    : `${ui.err ? `<div class="err" role="alert">${esc(ui.err)}</div>` : ''}<button class="btn" data-act="unlock-send">이메일로 확인 코드 받기</button>`}
+    <button class="btn text" data-act="space-mode" data-arg="new" style="align-self:center">새 공간 만들기로 가기</button>
+    <button class="btn text" data-act="logout" style="align-self:center">다른 계정으로 로그인</button>
+  </div>`;
   return `<div class="scroll">
     <div class="col"><h1 class="h1 s">우리 공간 연결하기</h1><div class="sub">한 사람이 공간을 만들고, 다른 사람은 초대 코드로 들어와요.</div></div>
     <div class="seg"><button class="${join ? '' : 'on'}" data-act="space-mode" data-arg="new" aria-pressed="${!join}">새로 만들기</button><button class="${join ? 'on' : ''}" data-act="space-mode" data-arg="join" aria-pressed="${join}">초대 코드로 들어가기</button></div>
@@ -1421,6 +1456,7 @@ views.settings = () => {
     <button class="btn light" data-act="logout">${I.svg(I.lock, 18)}로그아웃</button>
     <button class="btn light" data-act="export">자료 내려받기</button>
     <button class="btn text danger" data-act="wipe" style="align-self:center">모든 기록 지우기</button>
+    <button class="btn text danger" data-act="quit" style="align-self:center">계정 탈퇴</button>
   </div>`;
 };
 
@@ -1430,7 +1466,8 @@ function friendly(e) {
   if (/Invalid login credentials/i.test(m)) return '이메일이나 비밀번호가 달라요.';
   if (/already registered/i.test(m)) return '이미 가입된 이메일이에요. 로그인해 주세요.';
   if (/Email not confirmed/i.test(m)) return '메일함에서 확인 링크를 먼저 눌러 주세요.';
-  if (/rate limit|too many/i.test(m)) return '요청이 너무 잦아요. 잠시 뒤에 다시 해 주세요.';
+  if (/expired|invalid.*(token|otp)|otp.*invalid/i.test(m)) return '확인 코드가 틀렸거나 시간이 지났어요. 다시 받아 주세요.';
+  if (/security purposes|rate limit|too many/i.test(m)) return '요청이 너무 잦아요. 잠시 뒤에 다시 해 주세요.';
   if (/password/i.test(m)) return '비밀번호가 너무 짧거나 쉬워요. 다른 걸로 정해 주세요.';
   if (/valid email|invalid.*email/i.test(m)) return '이메일 주소를 다시 확인해 주세요.';
   if (/URI_BAD_CODE/.test(m)) return '초대 코드가 맞지 않아요. 다시 확인해 주세요.';
@@ -1466,12 +1503,43 @@ const submit = {
     lastKey = '';
     go(sessionStorage.getItem('uri.share') && S().settings ? 'add' : 'home');
   },
+  async reset(f) {
+    const email = (f.email || '').trim();
+    if (!/^\S+@\S+\.\S+$/.test(email)) return '이메일 주소를 적어 주세요.';
+    await store.sendCode(email, 'reset');
+    ui.form = { email }; ui.err = ''; ui.authMode = 'reset2';
+    ui.info = '가입된 이메일이면 확인 코드가 갔어요. 안 보이면 스팸함도 봐 주세요.';
+    render();
+  },
+  async reset2(f) {
+    const code = (f.otp || '').replace(/\D/g, '');
+    if (code.length < 6) return '메일로 받은 확인 코드를 적어 주세요.';
+    if (!f.pass || f.pass.length < 8) return '새 비밀번호는 8글자 이상으로 정해 주세요.';
+    await store.checkCode(ui.form.email, code, 'reset');
+    await store.newPassword(f.pass);
+    bio.open = true;
+    ui.info = ''; ui.form = {}; ui.authMode = 'in'; lastKey = '';
+    toast('비밀번호를 바꿨어요');
+    go('home');
+  },
+  async unlock(f) {
+    const code = (f.otp || '').replace(/\D/g, '');
+    if (code.length < 6) return '메일로 받은 확인 코드를 적어 주세요.';
+    await store.checkCode(store.user.email, code, 'login');
+    if (!(await store.unlockJoin())) return '아직 풀지 못했어요. 코드를 다시 받아 주세요.';
+    sessionStorage.removeItem('uri.joinLock');
+    ui.unlockSent = false; ui.err = '';
+    toast('잠금을 풀었어요');
+    render();
+  },
   async space(f) {
     const name = (f.name || '').trim();
     if (ui.spaceMode === 'join') {
       if (!(f.code || '').trim()) return '초대 코드를 적어 주세요.';
       if (!name) return '내 이름을 적어 주세요.';
-      await store.joinSpace(f.code.trim(), name);
+      const r = await store.joinSpace(f.code.trim(), name);
+      if (r.status === 'locked') { sessionStorage.setItem('uri.joinLock', String(new Date(r.until).getTime())); ui.unlockSent = false; ui.err = ''; render(); return; }
+      if (r.status === 'bad') return `초대 코드가 맞지 않아요. ${r.left}번 더 틀리면 잠겨요.`;
     } else {
       if (!name) return '내 이름을 적어 주세요.';
       if (!f.start) return '사귀기 시작한 날을 골라 주세요.';
@@ -1686,6 +1754,22 @@ const act = {
   'world-zoom': (v) => { ui.worldZoom = Math.max(1, Math.min(8, Number(v) > 0 ? ui.worldZoom * 2 : ui.worldZoom / 2)); ui.mapFocus = true; render(); },
   'map-zoom': (v) => { ui.mapZoom = Math.max(1, Math.min(4, ui.mapZoom + Number(v))); ui.mapFocus = true; render(); },
   'travel-scope': (v) => { ui.travelScope = v; render(); },
+  'auth-go': (v) => { ui.authMode = v; ui.err = ''; ui.info = ''; render(); },
+  'unlock-send': async () => {
+    await store.sendCode(store.user.email, 'login');
+    ui.unlockSent = true; ui.err = '';
+    toast('확인 코드를 보냈어요');
+    render();
+  },
+  quit: async () => {
+    const alone = S().settings.alone;
+    if (!(await ask({ title: '정말 탈퇴할까요?', body: alone ? '계정과 우리 공간의 기록·사진이 모두 지워지고 되돌릴 수 없어요.' : '내 계정이 지워지고 되돌릴 수 없어요. 함께 쓴 기록과 사진은 애인 계정에 그대로 남아요. 모두 없애려면 먼저 "모든 기록 지우기"를 해 주세요.', ok: '탈퇴하기', danger: true }))) return;
+    if (push.on) await push.disable().catch(() => {});
+    await store.deleteAccount();
+    bio.disable();
+    ui.form = {}; ui.err = ''; ui.info = '계정을 지웠어요. 그동안 고마웠어요.'; ui.authMode = 'in'; lastKey = ''; draftClear();
+    go('home');
+  },
   'auth-mode': () => { ui.authMode = ui.authMode === 'up' ? 'in' : 'up'; ui.err = ''; ui.info = ''; render(); },
   'space-mode': (v) => { ui.spaceMode = v; ui.err = ''; render(); },
   'bio-on': async () => {
@@ -1948,7 +2032,7 @@ Promise.all([store.init(), bio.check()])
   });
 
 // 새 버전이 올라왔으면 스스로 새로 받는다. (폰은 예전 파일을 10분쯤 기억하기 때문)
-const VER = 42;
+const VER = 43;
 let verAt = 0;
 async function checkVersion() {
   if (Date.now() - verAt < 60000) return;

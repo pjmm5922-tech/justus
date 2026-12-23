@@ -171,8 +171,34 @@ export const store = {
     user = data.user;
     await this.load();
   },
+  // 이메일로 6자리 확인 코드를 보낸다. kind: 'login'(본인 확인) 또는 'reset'(비밀번호 새로 정하기)
+  async sendCode(email, kind) {
+    const r = kind === 'reset' ? await sb.auth.resetPasswordForEmail(email) : await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
+    if (r.error) throw r.error;
+  },
+  async checkCode(email, token, kind) {
+    const data = ok(await sb.auth.verifyOtp({ email, token, type: kind === 'reset' ? 'recovery' : 'email' }));
+    user = data.user;
+  },
+  async newPassword(password) {
+    ok(await sb.auth.updateUser({ password }));
+    await this.load();
+  },
+  async unlockJoin() { return ok(await sb.rpc('unlock_join')) === true; },
+  // 탈퇴. 방에 나 혼자였으면 사진 파일까지 지운다. 애인이 남아 있으면 방과 기록은 애인에게 남는다.
+  async deleteAccount() {
+    if (space && members.length < 2) {
+      for (;;) {
+        const list = ok(await sb.storage.from('photos').list(space.id, { limit: 100 }));
+        if (!list.length) break;
+        ok(await sb.storage.from('photos').remove(list.map((f) => `${space.id}/${f.name}`)));
+      }
+    }
+    ok(await sb.rpc('delete_account'));
+    await this.signOut().catch(() => {});
+  },
   async signOut() {
-    await sb.auth.signOut();
+    await sb.auth.signOut({ scope: 'local' }).catch(() => {});
     clearTimeout(snapTimer);
     localStorage.removeItem(SNAP);
     this.hydrated = false;
@@ -186,8 +212,10 @@ export const store = {
     await this.load();
   },
   async joinSpace(code, name) {
-    ok(await sb.rpc('join_space', { p_code: code, p_name: name }));
+    const r = ok(await sb.rpc('join_space', { p_code: code, p_name: name }));
+    if (r && r.status && r.status !== 'ok') return r; // { status: 'bad', left } 또는 { status: 'locked', until }
     await this.load();
+    return { status: 'ok' };
   },
 
   async saveItem(it) {
